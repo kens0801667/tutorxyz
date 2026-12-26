@@ -3,6 +3,7 @@ import { BookOpen, Loader2, Camera, Upload, Image as ImageIcon, X, History } fro
 import { useTranslation } from 'react-i18next';
 import { Word } from '../types';
 import { HistoryTab } from './HistoryTab';
+import { trackEvent } from '../services/analytics';
 
 interface Props {
   onStart: (config: any) => void;
@@ -166,7 +167,10 @@ export function SetupScreen({ onStart, onHistoryStart }: Props) {
           {(['topic', 'image', 'text', 'history'] as const).map((mode) => (
             <button
               key={mode}
-              onClick={() => setInputMode(mode)}
+              onClick={() => {
+                setInputMode(mode);
+                trackEvent('setup_tab_selected', { input_mode: mode });
+              }}
               className={`flex-1 py-3 px-2 text-sm sm:text-base font-medium rounded-lg transition-all whitespace-nowrap flex items-center justify-center gap-1 ${
                 inputMode === mode 
                   ? 'bg-white text-indigo-600 shadow-sm' 

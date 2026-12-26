@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Mic, Activity, CheckCircle2, ArrowRight, SkipForward, AlertCircle, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { trackMicCheck } from '../services/analytics';
 
 interface Props {
   onComplete: () => void;
@@ -34,10 +35,15 @@ export function MicCheckScreen({ onComplete, onSkip, isReady = true }: Props) {
   useEffect(() => {
     if (hasDetectedSound && isReady && !detectionTimerRef.current) {
       detectionTimerRef.current = setTimeout(() => {
+        trackMicCheck({
+          status: 'completed',
+          hasDetectedSound: true,
+          deviceCount: devices.length,
+        });
         onComplete();
       }, 1000);
     }
-  }, [hasDetectedSound, isReady, onComplete]);
+  }, [hasDetectedSound, isReady, onComplete, devices.length]);
 
   const startMic = async (deviceId?: string) => {
     stopMic();
@@ -125,6 +131,12 @@ export function MicCheckScreen({ onComplete, onSkip, isReady = true }: Props) {
     
     setErrorKey(key);
     setIsInitializing(false);
+    trackMicCheck({
+      status: 'error',
+      errorKey: key,
+      hasDetectedSound: false,
+      deviceCount: devices.length,
+    });
   };
 
   const handleRetry = () => {
@@ -234,7 +246,14 @@ export function MicCheckScreen({ onComplete, onSkip, isReady = true }: Props) {
 
         <div className="pt-4">
           <button
-            onClick={onComplete}
+            onClick={() => {
+              trackMicCheck({
+                status: hasDetectedSound ? 'completed' : 'skipped',
+                hasDetectedSound,
+                deviceCount: devices.length,
+              });
+              onComplete();
+            }}
             disabled={(isInitializing && !errorKey) || !isReady}
             className={`w-full flex items-center justify-center gap-2 py-5 px-6 rounded-2xl font-bold text-white transition-all shadow-lg text-xl ${
               !isReady

@@ -27,6 +27,9 @@ jobs:
 
       - name: 執行打包 (npm run build)
         run: npm run build
+        env:
+          VITE_GA_MEASUREMENT_ID: ${{ secrets.VITE_GA_MEASUREMENT_ID || vars.VITE_GA_MEASUREMENT_ID }}
+          VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN || vars.VITE_SENTRY_DSN }}
 
       - name: 部署到 gh-pages 分支
         uses: peaceiris/actions-gh-pages@v3

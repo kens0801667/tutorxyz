@@ -15,6 +15,14 @@ import { getOrCreateCalendar, addTestResultToCalendar } from './services/calenda
 import { getConfigFromDrive, saveConfigToDrive } from './services/drive';
 import { setGeminiApiKey, setGeminiModel, setGeminiLiveModel, generateVocabulary, extractWordsFromImage, extractWordsFromText } from './services/gemini';
 import { saveCustomList } from './services/history';
+import {
+  trackScreenView,
+  trackAuthEvent,
+  trackConfigSaved,
+  trackLessonStart,
+  trackSessionReport,
+  setAnalyticsUserProperties,
+} from './services/analytics';
 
 export default function App() {
   const { t, i18n } = useTranslation();
@@ -34,6 +42,16 @@ export default function App() {
   const [appConfig, setAppConfig] = useState<AppConfig | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
 
+  useEffect(() => {
+    if (!accessToken) {
+      trackScreenView('login');
+    } else if (showApiKeySetup) {
+      trackScreenView('api_key_setup');
+    } else {
+      trackScreenView(mode);
+    }
+  }, [accessToken, showApiKeySetup, mode]);
+
   const checkApiKey = async (token: string) => {
     setIsCheckingKey(true);
     try {
@@ -48,6 +66,11 @@ export default function App() {
         if (config.geminiLiveModel) setGeminiLiveModel(config.geminiLiveModel);
         setAppConfig(config);
         setShowApiKeySetup(false);
+        setAnalyticsUserProperties({
+          teacher_style: config.teacherStyle,
+          gemini_model: config.geminiModel,
+          gemini_live_model: config.geminiLiveModel,
+        });
       } else {
         const partialConfig: Partial<AppConfig> = config || {};
         partialConfig.volume = volume;
@@ -76,23 +99,31 @@ export default function App() {
       const savedState = sessionStorage.getItem('oauth_state');
       if (response.state && response.state !== savedState) {
         console.error("OAuth state mismatch! CSRF suspected.");
+        trackAuthEvent('error', { reason: 'oauth_state_mismatch' });
         alert(t('app.alerts.auth_error'));
         sessionStorage.removeItem('oauth_state');
         return;
       }
       sessionStorage.removeItem('oauth_state');
 
+      const scopes = response.scope || '';
+      trackAuthEvent('success', {
+        has_calendar_scope: scopes.includes('calendar'),
+        has_drive_scope: scopes.includes('drive.appdata'),
+      });
       setAccessToken(response.access_token);
       localStorage.setItem('google_access_token', response.access_token);
-      setGrantedScopes(response.scope || ''); 
+      setGrantedScopes(scopes); 
       checkApiKey(response.access_token);
     },
     onError: () => {
       sessionStorage.removeItem('oauth_state');
+      trackAuthEvent('error', { reason: 'oauth_error' });
       alert(t('app.alerts.login_failed'));
     },
     onNonOAuthError: () => {
       sessionStorage.removeItem('oauth_state');
+      trackAuthEvent('error', { reason: 'non_oauth_error' });
     },
     scope: 'https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/drive.appdata',
     include_granted_scopes: true,
@@ -104,6 +135,7 @@ export default function App() {
   });
 
   const handleLogout = () => {
+    trackAuthEvent('logout');
     googleLogout();
     setAccessToken(null);
     setAppConfig(null);
@@ -131,6 +163,12 @@ export default function App() {
         if (config.geminiLiveModel) setGeminiLiveModel(config.geminiLiveModel);
         setAppConfig(config);
         setShowApiKeySetup(false);
+        trackConfigSaved({
+          teacherStyle: config.teacherStyle,
+          geminiModel: config.geminiModel,
+          geminiLiveModel: config.geminiLiveModel,
+          volume: config.volume,
+        });
       } else {
         alert(t('app.alerts.save_config_failed'));
       }
@@ -177,6 +215,13 @@ export default function App() {
       setWords(generatedWords);
       setSessionInfo({ topic: finalTopic, level: finalLevel });
       setSessionStartTime(new Date());
+      trackLessonStart({
+        inputMode: config.inputMode,
+        level: config.level,
+        topic: config.inputMode === 'topic' ? config.topic : config.inputMode,
+        wordCount: generatedWords.length,
+        uiLang: lang,
+      });
     } catch (error: any) {
       console.error(error);
       const errMsg = String(error?.message || '');
@@ -212,6 +257,13 @@ export default function App() {
     setSessionStartTime(new Date());
     setMode('micCheck');
     setIsGenerating(false);
+    trackLessonStart({
+      inputMode: 'history',
+      level,
+      topic,
+      wordCount: historicalWords.length,
+      uiLang: i18n.language,
+    });
   };
 
   const handleMicCheckComplete = () => {
@@ -231,28 +283,43 @@ export default function App() {
     setWrittenResults(results);
     setMode('report');
     
+    const totalWords = words.length;
+    const writtenCorrectCount = results.filter(r => r.writtenCorrect).length;
+    const writtenScore = Math.round((writtenCorrectCount / totalWords) * 100) || 0;
+    
+    const validSpeaking = speakingResults.filter(r => r.speakingScore !== undefined);
+    const avgSpeakingScore = validSpeaking.length > 0 
+      ? Math.round(validSpeaking.reduce((acc, curr) => acc + (curr.speakingScore || 0), 0) / validSpeaking.length)
+      : 0;
+
+    const finalScore = Math.round((writtenScore + avgSpeakingScore) / 2);
+    
+    const mistakes = results
+      .filter(r => !r.writtenCorrect)
+      .map(r => r.word);
+
+    const endTime = new Date();
+    const startTime = sessionStartTime || new Date(endTime.getTime() - 30 * 60000);
+    const totalSessionSec = sessionStartTime
+      ? Math.round((endTime.getTime() - sessionStartTime.getTime()) / 1000)
+      : 0;
+
+    const reportBase = {
+      finalScore,
+      writtenScore,
+      speakingScore: avgSpeakingScore,
+      totalWords,
+      mistakesCount: mistakes.length,
+      totalSessionSec,
+      topic: sessionInfo?.topic,
+      level: sessionInfo?.level,
+    };
+
     if (accessToken && sessionInfo && appConfig) {
       setIsSavingToCalendar(true);
       try {
-        const totalWords = words.length;
-        const writtenCorrectCount = results.filter(r => r.writtenCorrect).length;
-        const writtenScore = Math.round((writtenCorrectCount / totalWords) * 100) || 0;
-        
-        const validSpeaking = speakingResults.filter(r => r.speakingScore !== undefined);
-        const avgSpeakingScore = validSpeaking.length > 0 
-          ? Math.round(validSpeaking.reduce((acc, curr) => acc + (curr.speakingScore || 0), 0) / validSpeaking.length)
-          : 0;
-
-        const finalScore = Math.round((writtenScore + avgSpeakingScore) / 2);
-        
-        const mistakes = results
-          .filter(r => !r.writtenCorrect)
-          .map(r => r.word);
-
-        const endTime = new Date();
-        const startTime = sessionStartTime || new Date(endTime.getTime() - 30 * 60000); 
-
         if (!checkScope('https://www.googleapis.com/auth/calendar') || !checkScope('https://www.googleapis.com/auth/calendar.events')) {
+          trackSessionReport({ ...reportBase, calendarSyncStatus: 'skipped' });
           const confirm = window.confirm(t('app.alerts.calendar_auth_confirm'));
           if (confirm) login();
           return;
@@ -261,9 +328,11 @@ export default function App() {
         const calendarId = await getOrCreateCalendar(accessToken, appConfig.calendarName);
         await addTestResultToCalendar(accessToken, calendarId, sessionInfo.topic, finalScore, mistakes, words.length, startTime, endTime);
         
+        trackSessionReport({ ...reportBase, calendarSyncStatus: 'success' });
         alert(t('app.alerts.save_calendar_success'));
       } catch (error: any) {
         console.error("Error saving to calendar:", error);
+        trackSessionReport({ ...reportBase, calendarSyncStatus: 'failed' });
         if (error.message === 'UNAUTHORIZED') {
           alert(t('app.alerts.login_expired'));
           handleLogout();
@@ -275,6 +344,8 @@ export default function App() {
       } finally {
         setIsSavingToCalendar(false);
       }
+    } else {
+      trackSessionReport({ ...reportBase, calendarSyncStatus: 'skipped' });
     }
   };
 
@@ -296,7 +367,14 @@ export default function App() {
   ];
 
   if (!accessToken) {
-    return <LoginScreen onLogin={() => login()} />;
+    return (
+      <LoginScreen
+        onLogin={() => {
+          trackAuthEvent('attempt');
+          login();
+        }}
+      />
+    );
   }
 
   if (isCheckingKey) {

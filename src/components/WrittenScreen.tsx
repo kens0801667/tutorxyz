@@ -4,6 +4,7 @@ import { Loader2, ChevronRight, CheckCircle2, XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Word, TestQuestion, TestResult } from '../types';
 import { generateWrittenTest } from '../services/gemini';
+import { trackWrittenQuestion, trackEvent } from '../services/analytics';
 
 interface Props {
   words: Word[];
@@ -47,6 +48,12 @@ export function WrittenScreen({ words, onComplete, onRestart }: Props) {
     const question = questions[currentIndex];
     if (question.type === 'multiple_choice') {
       const isCorrect = index === question.correctAnswerIndex;
+      trackWrittenQuestion({
+        questionType: 'multiple_choice',
+        isCorrect,
+        questionIndex: currentIndex,
+        totalQuestions: questions.length,
+      });
       
       setResults(prev => {
         const newResults = [...prev];
@@ -67,6 +74,12 @@ export function WrittenScreen({ words, onComplete, onRestart }: Props) {
       const isCorrect = textAnswer.trim().toLowerCase() === question.answer.trim().toLowerCase();
       setIsTextAnswerCorrect(isCorrect);
       setIsTextAnswerSubmitted(true);
+      trackWrittenQuestion({
+        questionType: 'fill_in_the_blank',
+        isCorrect,
+        questionIndex: currentIndex,
+        totalQuestions: questions.length,
+      });
       
       setResults(prev => {
         const newResults = [...prev];
@@ -111,7 +124,13 @@ export function WrittenScreen({ words, onComplete, onRestart }: Props) {
         <h2 className="text-2xl font-bold text-slate-700">{t('written.title')}</h2>
         <div className="flex items-center gap-3">
           <button
-            onClick={onRestart}
+            onClick={() => {
+              trackEvent('written_abandoned', {
+                question_number: currentIndex + 1,
+                total_questions: questions.length,
+              });
+              onRestart();
+            }}
             className="px-4 py-2 text-sm font-bold text-slate-500 hover:text-slate-700 hover:bg-slate-200 bg-slate-100 rounded-full transition-colors"
           >
             {t('written.cancel')}

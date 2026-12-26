@@ -1,6 +1,7 @@
 import React from 'react';
 import { BookOpen, LogIn, Calendar, HardDrive, Globe } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { trackLanguageChange } from '../services/analytics';
 
 interface Props {
   onLogin: () => void;
@@ -21,7 +22,9 @@ export function LoginScreen({ onLogin }: Props) {
   ];
 
   const handleLanguageChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    i18n.changeLanguage(e.target.value);
+    const newLang = e.target.value;
+    i18n.changeLanguage(newLang);
+    trackLanguageChange(newLang, 'login');
   };
 
   return (

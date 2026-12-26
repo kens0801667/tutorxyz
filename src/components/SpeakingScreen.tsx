@@ -4,6 +4,7 @@ import { Mic, Loader2, CheckCircle2, Volume2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Word, TestResult, TeacherStyle } from '../types';
 import { startLiveSpeakingSession } from '../services/gemini';
+import { trackSpeakingResult } from '../services/analytics';
 
 interface Props {
   words: Word[];
@@ -100,6 +101,12 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
             setFinalScore(score);
             setFinalFeedback(feedback);
             setTestFinished(true);
+            trackSpeakingResult({
+              action: 'completed',
+              score,
+              totalWords: words.length,
+              teacherStyle,
+            });
           }
         );
 
@@ -236,7 +243,14 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
         <h2 className="text-xl sm:text-2xl font-bold text-slate-700">{t('speaking.title')}</h2>
         <div className="flex items-center gap-2 sm:gap-3">
           <button
-            onClick={onRestart}
+            onClick={() => {
+              trackSpeakingResult({
+                action: 'abandoned',
+                totalWords: words.length,
+                teacherStyle,
+              });
+              onRestart();
+            }}
             className="px-3 py-2 sm:px-4 sm:py-2 text-xs sm:text-sm font-bold text-slate-500 hover:text-slate-700 hover:bg-slate-200 bg-slate-100 rounded-full transition-colors"
           >
             {t('speaking.cancel')}

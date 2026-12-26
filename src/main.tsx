@@ -4,7 +4,8 @@ import * as Sentry from '@sentry/react';
 import { GoogleOAuthProvider } from '@react-oauth/google';
 import App from './App.tsx';
 import './index.css';
-import './i18n/config';
+import i18n from './i18n/config';
+import { initAnalytics } from './services/analytics';
 
 Sentry.init({
   dsn: (import.meta as any).env.VITE_SENTRY_DSN,
@@ -18,6 +19,8 @@ Sentry.init({
   replaysSessionSampleRate: 0.1,
   replaysOnErrorSampleRate: 1.0,
 });
+
+initAnalytics(i18n.language);
 
 const clientId = (import.meta as any).env.VITE_GOOGLE_CLIENT_ID || '460394973365-mcns5e5ru5tornbmofh2cb0ld12a5nco.apps.googleusercontent.com';
 

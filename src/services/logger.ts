@@ -1,4 +1,5 @@
 import * as Sentry from '@sentry/react';
+import { trackEvent } from './analytics';
 
 export interface LogContext {
   [key: string]: any;
@@ -18,6 +19,13 @@ export function logApiError(
   context?: LogContext
 ) {
   console.error(`[${service}::${method}] Error:`, error, context);
+
+  trackEvent('api_error', {
+    service,
+    method,
+    error_message: error instanceof Error ? error.message : String(error?.message || error),
+    status_code: error?.status,
+  });
 
   Sentry.withScope((scope) => {
     scope.setTag('service', service);

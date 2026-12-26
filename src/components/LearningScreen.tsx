@@ -4,6 +4,7 @@ import { Volume2, ChevronRight, ChevronLeft, Loader2, Play } from 'lucide-react'
 import { useTranslation } from 'react-i18next';
 import { Word, TeacherStyle } from '../types';
 import { generateAudio, generateTeacherScript, getVoiceConfig } from '../services/gemini';
+import { trackLearningAction } from '../services/analytics';
 
 interface Props {
   words: Word[];
@@ -159,6 +160,12 @@ export function LearningScreen({ words, onComplete, onRestart, teacherStyle, vol
 
   const playTeacherScript = async () => {
     if (isPlaying || isLoadingAudio) return;
+    trackLearningAction({
+      action: 'play_teacher_script',
+      wordIndex: currentIndex,
+      totalWords: words.length,
+      teacherStyle,
+    });
     setIsLoadingAudio(true);
     try {
       const script = await generateTeacherScript(word.word, word.translation, i18n.language);
@@ -174,6 +181,12 @@ export function LearningScreen({ words, onComplete, onRestart, teacherStyle, vol
     if (currentIndex < words.length - 1) {
       setCurrentIndex(prev => prev + 1);
     } else {
+      trackLearningAction({
+        action: 'complete',
+        wordIndex: currentIndex,
+        totalWords: words.length,
+        teacherStyle,
+      });
       onComplete();
     }
   };
@@ -191,7 +204,15 @@ export function LearningScreen({ words, onComplete, onRestart, teacherStyle, vol
         <h2 className="text-xl sm:text-2xl font-bold text-slate-700 whitespace-nowrap">{t('learning.title')}</h2>
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <button
-            onClick={onRestart}
+            onClick={() => {
+              trackLearningAction({
+                action: 'abandon',
+                wordIndex: currentIndex,
+                totalWords: words.length,
+                teacherStyle,
+              });
+              onRestart();
+            }}
             className="px-3 py-2 sm:px-4 sm:py-2 text-xs sm:text-sm font-bold text-slate-500 hover:text-slate-700 hover:bg-slate-200 bg-slate-100 rounded-full transition-colors whitespace-nowrap"
           >
             {t('learning.cancel')}
@@ -199,6 +220,12 @@ export function LearningScreen({ words, onComplete, onRestart, teacherStyle, vol
           <button
             onClick={() => {
               stopCurrentAudio();
+              trackLearningAction({
+                action: 'skip',
+                wordIndex: currentIndex,
+                totalWords: words.length,
+                teacherStyle,
+              });
               onComplete();
             }}
             className="px-3 py-2 sm:px-4 sm:py-2 text-xs sm:text-sm font-bold text-indigo-500 hover:text-indigo-700 hover:bg-indigo-100 bg-indigo-50 rounded-full transition-colors whitespace-nowrap"
