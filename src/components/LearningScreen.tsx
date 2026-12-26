@@ -8,8 +8,99 @@ import {
   prefetchAudio,
   buildLocalTeacherScript,
   getVoiceConfig,
+  GeneratedAudio,
 } from '../services/gemini';
 import { trackLearningAction } from '../services/analytics';
+
+/**
+ * Decodes Gemini TTS audio (WAV/MP3/etc. or raw 16-bit PCM) and applies
+ * anti-pop conditioning: cosine fade-in/fade-out, trailing spike suppression,
+ * and zero-padded silence tail so browser resamplers never click/pop at EOF.
+ */
+async function decodeAndSmoothAudio(
+  audioContext: AudioContext,
+  generated: GeneratedAudio
+): Promise<AudioBuffer> {
+  const binaryString = window.atob(generated.data);
+  const len = binaryString.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binaryString.charCodeAt(i);
+  }
+
+  const mime = (generated.mimeType || '').toLowerCase();
+  const isRiffWav =
+    len >= 4 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46;
+  const isContainerAudio =
+    isRiffWav ||
+    mime.includes('wav') ||
+    mime.includes('mpeg') ||
+    mime.includes('mp3') ||
+    mime.includes('ogg') ||
+    mime.includes('mp4') ||
+    mime.includes('webm');
+
+  let rawChannels: Float32Array[];
+  let sampleRate: number;
+
+  if (isContainerAudio) {
+    const decoded = await audioContext.decodeAudioData(bytes.buffer.slice(0));
+    sampleRate = decoded.sampleRate;
+    rawChannels = [];
+    for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
+      rawChannels.push(new Float32Array(decoded.getChannelData(ch)));
+    }
+  } else {
+    const rateMatch = mime.match(/rate=(\d+)/);
+    sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+    const sampleCount = Math.floor(len / 2);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, sampleCount * 2);
+    const pcm = new Float32Array(sampleCount);
+    for (let i = 0; i < sampleCount; i++) {
+      pcm[i] = view.getInt16(i * 2, true) / 32768.0;
+    }
+    rawChannels = [pcm];
+  }
+
+  const numSamples = rawChannels[0]?.length || 0;
+  // Trim the final 15ms of raw TTS stream if long enough (Gemini TTS often leaves a tiny click at the very last frame)
+  const trimTailSamples = !isContainerAudio && numSamples > Math.floor(sampleRate * 0.25)
+    ? Math.floor(sampleRate * 0.015)
+    : 0;
+  const effectiveLen = Math.max(0, numSamples - trimTailSamples);
+
+  const fadeInSamples = Math.min(Math.floor(sampleRate * 0.01), Math.floor(effectiveLen / 4)); // 10ms fade-in
+  const fadeOutSamples = Math.min(Math.floor(sampleRate * 0.05), Math.floor(effectiveLen / 3)); // 50ms cosine fade-out
+  const silencePadSamples = Math.floor(sampleRate * 0.06); // 60ms zero-padding to flush browser resampler FIR filter
+
+  const totalLen = Math.max(1, effectiveLen + silencePadSamples);
+  const smoothedBuffer = audioContext.createBuffer(rawChannels.length, totalLen, sampleRate);
+
+  for (let ch = 0; ch < rawChannels.length; ch++) {
+    const src = rawChannels[ch];
+    const dst = smoothedBuffer.getChannelData(ch);
+
+    // Copy active audio (remaining silencePadSamples stay exact 0.0)
+    for (let i = 0; i < effectiveLen; i++) {
+      dst[i] = src[i];
+    }
+
+    // Cosine fade-in (smooth zero-slope start)
+    for (let i = 0; i < fadeInSamples; i++) {
+      const gain = 0.5 * (1 - Math.cos((Math.PI * i) / fadeInSamples));
+      dst[i] *= gain;
+    }
+
+    // Cosine fade-out (smooth zero-slope landing to exact 0.0)
+    const fadeOutStart = effectiveLen - fadeOutSamples;
+    for (let i = 0; i < fadeOutSamples; i++) {
+      const gain = 0.5 * (1 + Math.cos((Math.PI * i) / fadeOutSamples));
+      dst[fadeOutStart + i] *= gain;
+    }
+  }
+
+  return smoothedBuffer;
+}
 
 export type AudioEngineMode = 'ai' | 'browser';
 
@@ -39,6 +130,7 @@ export function LearningScreen({
   const [loadingTarget, setLoadingTarget] = useState<'word' | 'script' | 'example' | null>(null);
 
   const audioSourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const sourceEnvelopeRef = useRef<GainNode | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const gainNodeRef = useRef<GainNode | null>(null);
   const playIdRef = useRef<number>(0);
@@ -70,13 +162,28 @@ export function LearningScreen({
 
   const stopCurrentAudio = useCallback(() => {
     playIdRef.current += 1;
-    if (audioSourceRef.current) {
+    const source = audioSourceRef.current;
+    const envelope = sourceEnvelopeRef.current;
+    const ctx = audioContextRef.current;
+    audioSourceRef.current = null;
+    sourceEnvelopeRef.current = null;
+
+    if (source) {
+      source.onended = null;
       try {
-        audioSourceRef.current.stop();
+        if (envelope && ctx && ctx.state === 'running') {
+          // Smooth 15ms ramp down to prevent pop/click when interrupting playback
+          const now = ctx.currentTime;
+          envelope.gain.cancelScheduledValues(now);
+          envelope.gain.setValueAtTime(envelope.gain.value, now);
+          envelope.gain.linearRampToValueAtTime(0, now + 0.015);
+          source.stop(now + 0.02);
+        } else {
+          source.stop();
+        }
       } catch {
         // ignore
       }
-      audioSourceRef.current = null;
     }
     if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
@@ -166,10 +273,10 @@ export function LearningScreen({
     setLoadingTarget(target);
 
     try {
-      const base64Audio = await generateAudio(text, teacherStyle);
+      const generatedAudio = await generateAudio(text, teacherStyle);
       if (playIdRef.current !== currentPlayId) return;
 
-      if (base64Audio) {
+      if (generatedAudio?.data) {
         if (!audioContextRef.current || audioContextRef.current.state === 'closed') {
           audioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
           const mainGainNode = audioContextRef.current.createGain();
@@ -182,42 +289,44 @@ export function LearningScreen({
           await audioContext.resume();
         }
 
-        const binaryString = window.atob(base64Audio);
-        const len = binaryString.length;
-        const bytes = new Uint8Array(len);
-        for (let i = 0; i < len; i++) {
-          bytes[i] = binaryString.charCodeAt(i);
-        }
-
-        const int16Array = new Int16Array(bytes.buffer);
-        const float32Array = new Float32Array(int16Array.length);
-        for (let i = 0; i < int16Array.length; i++) {
-          float32Array[i] = int16Array[i] / 32768.0;
-        }
-
-        const audioBuffer = audioContext.createBuffer(1, float32Array.length, 24000);
-        audioBuffer.getChannelData(0).set(float32Array);
+        const audioBuffer = await decodeAndSmoothAudio(audioContext, generatedAudio);
+        if (playIdRef.current !== currentPlayId) return;
 
         const source = audioContext.createBufferSource();
         source.buffer = audioBuffer;
 
+        // Per-source gain envelope for click-free start and smooth interruption
+        const envelopeGain = audioContext.createGain();
+        const now = audioContext.currentTime;
+        envelopeGain.gain.setValueAtTime(0.0001, now);
+        envelopeGain.gain.linearRampToValueAtTime(1.0, now + 0.008);
+
+        source.connect(envelopeGain);
         if (gainNodeRef.current) {
-          source.connect(gainNodeRef.current);
+          envelopeGain.connect(gainNodeRef.current);
         } else {
-          source.connect(audioContext.destination);
+          envelopeGain.connect(audioContext.destination);
         }
 
         source.onended = () => {
+          try {
+            source.disconnect();
+            envelopeGain.disconnect();
+          } catch {
+            // ignore
+          }
           if (playIdRef.current === currentPlayId) {
             setIsPlaying(false);
             audioSourceRef.current = null;
+            sourceEnvelopeRef.current = null;
           }
         };
 
         audioSourceRef.current = source;
+        sourceEnvelopeRef.current = envelopeGain;
         setLoadingTarget(null);
         setIsPlaying(true);
-        source.start();
+        source.start(now);
       } else {
         speakWithBrowserTTS(text, currentPlayId, langOverride);
       }

@@ -117,9 +117,9 @@
     "mic_wait": "Warte auf den Lehrer",
     "mic_active": "Jetzt sprechen",
     "instruction": "Sprich direkt ins Mikrofon. Der Lehrer antwortet in Echtzeit.\nInhalt:",
-    "initial_prompt": "Hallo! Ich bin bereit für den englischen Aussprache- und Buchstabiertest. Bitte nenne das erste englische Wort!",
+    "initial_prompt": "Hallo! Ich bin bereit. Bitte nenne nur die deutsche Bedeutung des ersten Wortes (sag das englische Wort nicht vor), dann spreche und buchstabiere ich das englische Wort.",
     "live_status": "Live",
-    "instruction_en_only": "Der Lehrer spricht ein englisches Wort vor. Sprich es nach und buchstabiere es auf Englisch (z. B. apple, A-P-P-L-E). Nach dem letzten Wort endet der Test automatisch.",
+    "instruction_en_only": "Der Lehrer nennt die deutsche Bedeutung (ohne das englische Wort zu sagen). Sprich das passende englische Wort aus und buchstabiere es auf Englisch (z. B. pencil, P-E-N-C-I-L). Nach dem letzten Wort endet der Test automatisch.",
     "progress_label": "Testfortschritt",
     "testing_now": "Aktiv",
     "wrapping_up": "Alle Wörter abgeschlossen, Ergebnis wird erstellt...",
@@ -132,7 +132,7 @@
       "repeat": "Wiederholen",
       "hint": "Hinweis",
       "skip": "Überspringen",
-      "sent_repeat": "Lehrer wurde gebeten, das Wort zu wiederholen...",
+      "sent_repeat": "Lehrer wurde gebeten, die Frage zu wiederholen...",
       "sent_hint": "Lehrer wurde um einen Hinweis gebeten...",
       "sent_skip": "Weiter zum nächsten Wort angefordert..."
     }

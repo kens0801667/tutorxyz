@@ -117,9 +117,9 @@
     "mic_wait": "Espera a que el profesor termine",
     "mic_active": "Habla ahora",
     "instruction": "Habla directamente al micrófono. El profesor responderá en tiempo real.\nIncluye:",
-    "initial_prompt": "¡Hola profesor! Estoy listo para la prueba de pronunciación y deletreo en inglés. Por favor, di la primera palabra en inglés.",
+    "initial_prompt": "¡Hola profesor! Estoy listo. Por favor di solo el significado en español de la primera palabra (no digas la palabra en inglés), y yo responderé la pronunciación y el deletreo en inglés.",
     "live_status": "En vivo",
-    "instruction_en_only": "El profesor dirá una palabra en inglés. Repítela y deletréala letra por letra en inglés (ej.: apple, A-P-P-L-E). Terminará automáticamente al completar todas.",
+    "instruction_en_only": "El profesor dirá el significado en español (sin decir la palabra en inglés). Responde diciendo la palabra en inglés y deletreándola letra por letra (ej.: pencil, P-E-N-C-I-L). Terminará automáticamente al completar todas.",
     "progress_label": "Progreso de palabras",
     "testing_now": "Ahora",
     "wrapping_up": "Todas las palabras completadas, calculando puntuación...",
@@ -132,7 +132,7 @@
       "repeat": "Repetir",
       "hint": "Pista",
       "skip": "Saltar",
-      "sent_repeat": "Se pidió al profesor repetir la palabra...",
+      "sent_repeat": "Se pidió al profesor repetir la pista...",
       "sent_hint": "Se pidió una pista de deletreo...",
       "sent_skip": "Se pidió pasar a la siguiente palabra..."
     }

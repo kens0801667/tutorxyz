@@ -4,7 +4,6 @@ import LanguageDetector from 'i18next-browser-languagedetector';
 
 import zhHant from './locales/zh-Hant.json';
 import zhHans from './locales/zh-Hans.json';
-import en from './locales/en.json';
 import ko from './locales/ko.json';
 import ja from './locales/ja.json';
 import es from './locales/es.json';
@@ -14,7 +13,6 @@ import de from './locales/de.json';
 const resources = {
   'zh-Hant': { translation: zhHant },
   'zh-Hans': { translation: zhHans },
-  en: { translation: en },
   ko: { translation: ko },
   ja: { translation: ja },
   es: { translation: es },
@@ -35,6 +33,12 @@ i18n
       order: ['querystring', 'cookie', 'localStorage', 'sessionStorage', 'navigator', 'htmlTag', 'path', 'subdomain'],
       caches: ['localStorage', 'cookie'],
     },
+  })
+  .then(() => {
+    // English vocabulary app for non-English learners: default English browsers to Traditional Chinese
+    if (i18n.language.startsWith('en')) {
+      i18n.changeLanguage('zh-Hant');
+    }
   });
 
 export default i18n;

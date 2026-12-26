@@ -117,9 +117,9 @@
     "mic_wait": "Attendez que le professeur termine",
     "mic_active": "Parlez maintenant",
     "instruction": "Parlez directement au micro. Le professeur répondra en temps réel.\nComprend :",
-    "initial_prompt": "Bonjour ! Je suis prêt pour le test de prononciation et d’épellation en anglais. Veuillez annoncer le premier mot anglais.",
+    "initial_prompt": "Bonjour ! Je suis prêt. Veuillez dire uniquement la signification en français du premier mot (ne dites pas le mot anglais), et je répondrai avec la prononciation et l’épellation en anglais.",
     "live_status": "En direct",
-    "instruction_en_only": "Le professeur prononce un mot anglais. Répétez-le et épelez-le lettre par lettre en anglais (ex. : apple, A-P-P-L-E). Le test se termine automatiquement après le dernier mot.",
+    "instruction_en_only": "Le professeur donne le sens en français (sans dire le mot anglais). Prononcez le mot anglais correspondant et épelez-le lettre par lettre (ex. : pencil, P-E-N-C-I-L). Le test se termine automatiquement après le dernier mot.",
     "progress_label": "Progression du test",
     "testing_now": "En cours",
     "wrapping_up": "Tous les mots terminés, calcul du score...",
@@ -132,7 +132,7 @@
       "repeat": "Répéter",
       "hint": "Indice",
       "skip": "Passer",
-      "sent_repeat": "Demande de répétition envoyée au professeur...",
+      "sent_repeat": "Demande de répétition de la question envoyée...",
       "sent_hint": "Demande d’indice d’épellation envoyée...",
       "sent_skip": "Passage au mot suivant demandé..."
     }

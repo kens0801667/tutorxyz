@@ -14,7 +14,6 @@ export function LoginScreen({ onLogin }: Props) {
   const languages = [
     { code: 'zh-Hant', name: '繁體中文' },
     { code: 'zh-Hans', name: '简体中文' },
-    { code: 'en', name: 'English' },
     { code: 'ko', name: '한국어' },
     { code: 'ja', name: '日本語' },
     { code: 'es', name: 'Español' },

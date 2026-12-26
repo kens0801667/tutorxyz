@@ -25,7 +25,6 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
   const [finalFeedback, setFinalFeedback] = useState('');
   const [finalScore, setFinalScore] = useState(0);
   const [wordResults, setWordResults] = useState<Record<string, LiveWordResult>>({});
-  const [lastTranscript, setLastTranscript] = useState<{ role: 'user' | 'teacher'; text: string } | null>(null);
   const [helperNotice, setHelperNotice] = useState<string | null>(null);
   const [isSendingHelper, setIsSendingHelper] = useState(false);
 
@@ -146,7 +145,6 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
     setTestFinished(false);
     setConnectionError(null);
     setIsConnecting(true);
-    setLastTranscript(null);
 
     const interruptAudioPlayback = () => {
       sourceNodesRef.current.forEach((source) => {
@@ -289,16 +287,12 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
           },
           onTestFinished: (score, feedback) => {
             if (!isActive) return;
+            // Extra client-side safety check: only accept finish if all words were tested
+            if (wordResultsRef.current.size < words.length) {
+              console.warn('Ignored premature onTestFinished before all words completed.');
+              return;
+            }
             finalizeTest(score, feedback);
-          },
-          onTranscript: (role, text) => {
-            if (!isActive || !text.trim()) return;
-            setLastTranscript((prev) => {
-              if (prev && prev.role === role) {
-                return { role, text: (prev.text + text).slice(-140) };
-              }
-              return { role, text: text.trim().slice(-140) };
-            });
           },
           onError: (err) => {
             if (!isActive || isFinishedRef.current) return;
@@ -311,6 +305,10 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
             // If all words were already completed when the server closed the socket, finalize cleanly
             if (allWordsDoneRef.current || wordResultsRef.current.size >= words.length) {
               finalizeTest();
+            } else {
+              // Socket closed unexpectedly mid-test: inform user so they can reconnect or proceed
+              setConnectionError(t('speaking.connection_error'));
+              setIsConnecting(false);
             }
           },
         });
@@ -420,17 +418,17 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
 
     if (action === 'repeat') {
       promptText = currentWord
-        ? `Please repeat the current English word "${currentWord.word}" slowly and clearly, and ask me to pronounce and spell it.`
-        : 'Please repeat the current English word slowly and clearly.';
+        ? `Please repeat the meaning clue "${currentWord.translation}" clearly in the student's language, and ask me to pronounce and spell the English word. DO NOT say the English word aloud!`
+        : "Please repeat the current word's meaning clue clearly without saying the English word.";
       noticeKey = 'speaking.helpers.sent_repeat';
     } else if (action === 'hint') {
       promptText = currentWord
-        ? `Please give me a short English spelling hint (for example the first few letters or phonics) for the word "${currentWord.word}", without revealing the entire spelling yet.`
-        : 'Please give me a short spelling hint for the current English word.';
+        ? `Please give me a small hint (such as the first letter or how many letters it has) for the word "${currentWord.translation}" without revealing the full English word or full spelling yet.`
+        : 'Please give me a small spelling hint without saying the full English word.';
       noticeKey = 'speaking.helpers.sent_hint';
     } else {
       promptText = currentWord
-        ? `I want to skip "${currentWord.word}". Briefly tell me the correct English spelling of "${currentWord.word}", IMMEDIATELY call recordWordResult for "${currentWord.word}" with passed=false and score=50, and move directly to the next word (or finishTest if it was the last word).`
+        ? `I want to skip the current word ("${currentWord.translation}"). Briefly tell me the correct English word "${currentWord.word}" and its spelling, IMMEDIATELY call recordWordResult for "${currentWord.word}" with passed=false and score=50, and then move to the next word by saying ONLY its meaning clue (or finishTest if it was the last word).`
         : 'Please skip this word, call recordWordResult with passed=false and score=50, and move to the next word.';
       noticeKey = 'speaking.helpers.sent_skip';
     }
@@ -621,15 +619,6 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
                     : t('speaking.ai_listening')}
               </p>
             </div>
-
-            {lastTranscript && (
-              <div className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 text-xs sm:text-sm text-slate-600">
-                <span className="font-bold text-indigo-600 mr-1.5">
-                  {lastTranscript.role === 'teacher' ? 'Teacher:' : 'You:'}
-                </span>
-                <span>{lastTranscript.text}</span>
-              </div>
-            )}
 
             <div className="bg-white p-4 sm:p-6 rounded-3xl shadow-sm border border-slate-100 w-full flex items-center gap-4">
               <div
