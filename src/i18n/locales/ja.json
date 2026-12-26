@@ -91,7 +91,18 @@
     "example": "例文 Example",
     "complete": "学習を完了",
     "next": "次へ",
-    "prev": "前へ"
+    "prev": "前へ",
+    "voice_ai": "AI 音声",
+    "voice_ai_hint": "自然なAI音声（事前読み込み・キャッシュ対応）",
+    "voice_fast": "高速音声",
+    "voice_fast_hint": "ブラウザ即時再生（遅延なし・無料）",
+    "shortcuts": {
+      "nav": "前へ / 次へ",
+      "pronounce": "単語発音",
+      "example": "例文再生",
+      "explain": "先生解説",
+      "stop": "停止"
+    }
   },
   "speaking": {
     "title": "リアルタイム音声テスト",
@@ -106,8 +117,25 @@
     "mic_wait": "先生の話が終わるまでお待ちください",
     "mic_active": "マイクに向かってお話しください",
     "instruction": "マイクに向かって直接話しかけてください。先生がリアルタイムで答えます。\nテスト内容：",
-    "initial_prompt": "先生こんにちは、テストの準備ができました。第1問をお願いします！",
-    "live_status": "ライブ"
+    "initial_prompt": "先生こんにちは！英単語の発音とスペルテストの準備ができました。1問目の英単語から始めてください！",
+    "live_status": "ライブ",
+    "instruction_en_only": "先生が英単語を読み上げます。続いて英単語を発音し、アルファベットを一文字ずつスペルしてください（例：apple, A-P-P-L-E）。全問終了で自動的に完了します。",
+    "progress_label": "単語テスト進捗",
+    "testing_now": "テスト中",
+    "wrapping_up": "全単語が完了しました。結果をまとめています...",
+    "auto_finished_feedback": "すべての英単語・スペルテストが完了しました！",
+    "manual_finished_feedback": "スピーキングテストを終了しました。",
+    "finish_early_button": "スピーキングを終了して筆記試験へ",
+    "connection_error": "リアルタイム音声接続に失敗しました。再接続するか筆記試験へ進んでください。",
+    "retry_connect": "再接続",
+    "helpers": {
+      "repeat": "もう一度聞く",
+      "hint": "ヒント",
+      "skip": "スキップ",
+      "sent_repeat": "先生にもう一度英単語を読んでもらっています...",
+      "sent_hint": "先生にスペルのヒントをお願いしました...",
+      "sent_skip": "先生に次の単語へ進むようお願いしました..."
+    }
   },
   "written": {
     "title": "筆記テスト",
@@ -134,7 +162,18 @@
       "ai_feedback": "AI フィードバック"
     },
     "restart": "新しいレッスンを開始",
-    "calendar_link": "Google カレンダーで学習記録を見る"
+    "calendar_link": "Google カレンダーで学習記録を見る",
+    "practice_mistakes": "間違えた・要復習の単語だけ練習 ({{count}}語)",
+    "review_suffix": "(復習)",
+    "calendar_sync": {
+      "saving": "Google カレンダーに成績を保存中...",
+      "success": "テスト結果を Google カレンダーに同期しました！",
+      "needs_reauth": "Google ログインの有効期限が切れましたが、成績表は保持されています。再認証してカレンダーに保存できます。",
+      "forbidden": "Google カレンダーの権限が付与されていません。再認証して権限を許可してください。",
+      "failed": "Google カレンダーへの保存に失敗しました。成績表は保持されていますので再試行してください。",
+      "reauth_button": "再認証してカレンダーに保存",
+      "retry_button": "カレンダー保存を再試行"
+    }
   },
   "app": {
     "steps": {
@@ -150,7 +189,8 @@
     },
     "loading": {
       "checking_config": "システム設定を確認中...",
-      "saving_calendar": "Google カレンダーに保存中..."
+      "saving_calendar": "Google カレンダーに保存中...",
+      "loading_screen": "読み込み中..."
     },
     "alerts": {
       "auth_error": "認証エラーが発生しました。もう一度お試しください。",
@@ -166,6 +206,9 @@
     "footer": {
       "privacy": "プライバシーポリシー",
       "terms": "利用規約"
+    },
+    "version": {
+      "new_available": "新バージョンあり・更新"
     }
   },
   "calendar": {
@@ -230,7 +273,10 @@
       "standard_label": "単語補助モデル (テキスト/画像処理)",
       "live_label": "リアルタイム会話モデル (Gemini Live)",
       "volume_label": "音声音量",
-      "volume_adjust_hint": "音量の強弱を調整 (Adjust Voice Level Intensity)"
+      "volume_adjust_hint": "音量の強弱を調整 (Adjust Voice Level Intensity)",
+      "auto_option": "最適モデルを自動選択（推奨）",
+      "auto_summary_title": "現在使用中のモデル",
+      "flashcard_voice_label": "単語カード音声エンジン"
     }
   },
   "mic_check": {

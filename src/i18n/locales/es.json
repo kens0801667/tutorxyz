@@ -91,7 +91,18 @@
     "example": "Ejemplo",
     "complete": "Completado",
     "next": "Siguiente",
-    "prev": "Anterior"
+    "prev": "Anterior",
+    "voice_ai": "Voz IA",
+    "voice_ai_hint": "Voz natural de IA (precarga y caché)",
+    "voice_fast": "Voz rápida",
+    "voice_fast_hint": "Voz instantánea del navegador (sin espera)",
+    "shortcuts": {
+      "nav": "Ant. / Sig.",
+      "pronounce": "Palabra",
+      "example": "Ejemplo",
+      "explain": "Explicar",
+      "stop": "Detener"
+    }
   },
   "speaking": {
     "title": "Prueba de Voz en Tiempo Real",
@@ -106,8 +117,25 @@
     "mic_wait": "Espera a que el profesor termine",
     "mic_active": "Habla ahora",
     "instruction": "Habla directamente al micrófono. El profesor responderá en tiempo real.\nIncluye:",
-    "initial_prompt": "Hola profesor, estoy listo. ¡Comencemos!",
-    "live_status": "En vivo"
+    "initial_prompt": "¡Hola profesor! Estoy listo para la prueba de pronunciación y deletreo en inglés. Por favor, di la primera palabra en inglés.",
+    "live_status": "En vivo",
+    "instruction_en_only": "El profesor dirá una palabra en inglés. Repítela y deletréala letra por letra en inglés (ej.: apple, A-P-P-L-E). Terminará automáticamente al completar todas.",
+    "progress_label": "Progreso de palabras",
+    "testing_now": "Ahora",
+    "wrapping_up": "Todas las palabras completadas, calculando puntuación...",
+    "auto_finished_feedback": "¡Has completado todas las palabras de pronunciación y deletreo!",
+    "manual_finished_feedback": "Prueba oral finalizada.",
+    "finish_early_button": "Finalizar y pasar al examen escrito",
+    "connection_error": "Error de conexión de voz en vivo. Reintenta o continúa al examen escrito.",
+    "retry_connect": "Reintentar conexión",
+    "helpers": {
+      "repeat": "Repetir",
+      "hint": "Pista",
+      "skip": "Saltar",
+      "sent_repeat": "Se pidió al profesor repetir la palabra...",
+      "sent_hint": "Se pidió una pista de deletreo...",
+      "sent_skip": "Se pidió pasar a la siguiente palabra..."
+    }
   },
   "written": {
     "title": "Prueba Escrita",
@@ -134,7 +162,18 @@
       "ai_feedback": "Sugerencia IA"
     },
     "restart": "Nueva lección",
-    "calendar_link": "Ver en Google Calendar"
+    "calendar_link": "Ver en Google Calendar",
+    "practice_mistakes": "Repasar palabras falladas / débiles ({{count}})",
+    "review_suffix": "(Repaso)",
+    "calendar_sync": {
+      "saving": "Guardando resultados en Google Calendar...",
+      "success": "¡Resultados guardados en tu Google Calendar!",
+      "needs_reauth": "Tu sesión de Google expiró, pero conservamos tu informe. Vuelve a autorizar para guardarlo en Calendar.",
+      "forbidden": "No se otorgó permiso de Calendar. Vuelve a autorizar y marca la casilla de Calendar.",
+      "failed": "No se pudo sincronizar con Google Calendar. Puedes reintentarlo abajo.",
+      "reauth_button": "Reautorizar y guardar en Calendar",
+      "retry_button": "Reintentar guardado"
+    }
   },
   "app": {
     "steps": {
@@ -150,7 +189,8 @@
     },
     "loading": {
       "checking_config": "Verificando ajustes...",
-      "saving_calendar": "Guardando en Google Calendar..."
+      "saving_calendar": "Guardando en Google Calendar...",
+      "loading_screen": "Cargando..."
     },
     "alerts": {
       "auth_error": "Error de autenticación. Reintente.",
@@ -166,6 +206,9 @@
     "footer": {
       "privacy": "Privacidad",
       "terms": "Términos"
+    },
+    "version": {
+      "new_available": "Nueva versión disponible"
     }
   },
   "calendar": {
@@ -230,7 +273,10 @@
       "standard_label": "Modelo auxiliar (texto/imágenes)",
       "live_label": "Modelo de conversación (Gemini Live)",
       "volume_label": "Volumen de voz",
-      "volume_adjust_hint": "Adjust Voice Level Intensity (Ajustar intensidad)"
+      "volume_adjust_hint": "Adjust Voice Level Intensity (Ajustar intensidad)",
+      "auto_option": "Selección automática del mejor modelo (Recomendado)",
+      "auto_summary_title": "Modelos activos actualmente",
+      "flashcard_voice_label": "Motor de voz para tarjetas"
     }
   },
   "mic_check": {

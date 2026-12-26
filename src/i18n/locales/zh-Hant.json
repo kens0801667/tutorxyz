@@ -91,7 +91,18 @@
     "example": "例句 Example",
     "complete": "完成學習",
     "next": "下一個",
-    "prev": "上一個"
+    "prev": "上一個",
+    "voice_ai": "AI 語音",
+    "voice_ai_hint": "自然真人語調（自動預載＋快取）",
+    "voice_fast": "極速語音",
+    "voice_fast_hint": "瀏覽器即時發音（0 延遲、省額度）",
+    "shortcuts": {
+      "nav": "上一張 / 下一張",
+      "pronounce": "唸單字",
+      "example": "唸例句",
+      "explain": "老師講解",
+      "stop": "停止"
+    }
   },
   "speaking": {
     "title": "即時語音口說測驗",
@@ -106,8 +117,25 @@
     "mic_wait": "請先聽老師說完",
     "mic_active": "請直接說話回應",
     "instruction": "請直接對著麥克風說話，老師會即時回應你。\n測驗包含：",
-    "initial_prompt": "老師你好，我準備好開始測驗了，請直接開始第一題！",
-    "live_status": "即時"
+    "initial_prompt": "老師你好，我準備好開始英文單字發音與拼字測驗了，請直接唸出第一題的英文單字，讓我跟著唸並拼出英文字母！",
+    "live_status": "即時",
+    "instruction_en_only": "老師會唸出英文單字，請跟著唸出該英文單字並逐字拼出英文字母（例如：apple, A-P-P-L-E）。所有單字考完後會自動結束。",
+    "progress_label": "單字測驗進度",
+    "testing_now": "測驗中",
+    "wrapping_up": "所有單字已考完，正在整理成績...",
+    "auto_finished_feedback": "所有英文單字與拼字測驗已完成！",
+    "manual_finished_feedback": "已結束口說測驗。",
+    "finish_early_button": "完成口說，接續筆試",
+    "connection_error": "即時語音連線中斷或失敗，請重試連線，或直接進入筆試。",
+    "retry_connect": "重新連線",
+    "helpers": {
+      "repeat": "重複題目",
+      "hint": "給提示",
+      "skip": "跳過這題",
+      "sent_repeat": "已請老師再唸一次英文單字...",
+      "sent_hint": "已請老師提供拼字提示...",
+      "sent_skip": "已請老師跳過並進入下一題..."
+    }
   },
   "written": {
     "title": "筆試測驗",
@@ -134,7 +162,18 @@
       "ai_feedback": "AI 口說建議"
     },
     "restart": "開始新課程",
-    "calendar_link": "前往 Google 日曆查看學習紀錄"
+    "calendar_link": "前往 Google 日曆查看學習紀錄",
+    "practice_mistakes": "只重練答錯／需加強單字 ({{count}} 個)",
+    "review_suffix": "(複習)",
+    "calendar_sync": {
+      "saving": "正在同步成績至 Google 日曆...",
+      "success": "測驗成績已同步至您的 Google 日曆！",
+      "needs_reauth": "Google 登入憑證已過期，但您的成績單已完整保留！點此重新授權即可補存至日曆。",
+      "forbidden": "尚未授予 Google 日曆寫入權限，請重新授權並勾選日曆權限。",
+      "failed": "同步至 Google 日曆失敗，您的成績單已保留，可點此重試。",
+      "reauth_button": "重新授權並補存至日曆",
+      "retry_button": "重試同步至日曆"
+    }
   },
   "app": {
     "steps": {
@@ -150,7 +189,8 @@
     },
     "loading": {
       "checking_config": "正在檢查系統設定...",
-      "saving_calendar": "正在儲存成績至 Google 日曆..."
+      "saving_calendar": "正在儲存成績至 Google 日曆...",
+      "loading_screen": "載入中..."
     },
     "alerts": {
       "auth_error": "驗證錯誤，請重試。",
@@ -166,6 +206,9 @@
     "footer": {
       "privacy": "隱私權政策",
       "terms": "服務條款"
+    },
+    "version": {
+      "new_available": "有新版本，點此更新"
     }
   },
   "calendar": {
@@ -230,7 +273,10 @@
       "standard_label": "單字輔助模型 (文字/圖片處理)",
       "live_label": "即時口說模型 (Gemini Live)",
       "volume_label": "提示音量",
-      "volume_adjust_hint": "Adjust Voice Level Intensity"
+      "volume_adjust_hint": "Adjust Voice Level Intensity",
+      "auto_option": "自動選擇最佳模型（推薦）",
+      "auto_summary_title": "目前實際啟用模型",
+      "flashcard_voice_label": "單字卡發音引擎"
     }
   },
   "mic_check": {

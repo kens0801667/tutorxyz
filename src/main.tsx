@@ -6,9 +6,11 @@ import App from './App.tsx';
 import './index.css';
 import i18n from './i18n/config';
 import { initAnalytics } from './services/analytics';
+import { APP_VERSION_INFO } from './utils/version';
 
 Sentry.init({
   dsn: (import.meta as any).env.VITE_SENTRY_DSN,
+  release: APP_VERSION_INFO.fullVersion,
   integrations: [
     Sentry.browserTracingIntegration(),
     Sentry.replayIntegration(),

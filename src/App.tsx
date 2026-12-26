@@ -1,19 +1,26 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppMode, Word, TestResult, TeacherStyle } from './types';
+import { AppMode, Word, TestResult } from './types';
 import { SetupScreen } from './components/SetupScreen';
-import { LearningScreen } from './components/LearningScreen';
-import { SpeakingScreen } from './components/SpeakingScreen';
-import { WrittenScreen } from './components/WrittenScreen';
-import { MicCheckScreen } from './components/MicCheckScreen';
-import { ReportScreen } from './components/ReportScreen';
-import { ApiKeySetupScreen, AppConfig } from './components/ApiKeySetupScreen';
 import { LoginScreen } from './components/LoginScreen';
+import { VersionBadge } from './components/VersionBadge';
+import type { AppConfig } from './components/ApiKeySetupScreen';
+import type { AudioEngineMode } from './components/LearningScreen';
+import type { CalendarSyncStatus } from './components/ReportScreen';
 import { BookOpen, Mic, PenTool, BarChart, LogOut, Loader2, Settings } from 'lucide-react';
 import { useGoogleLogin, googleLogout } from '@react-oauth/google';
 import { getOrCreateCalendar, addTestResultToCalendar } from './services/calendar';
 import { getConfigFromDrive, saveConfigToDrive } from './services/drive';
-import { setGeminiApiKey, setGeminiModel, setGeminiLiveModel, generateVocabulary, extractWordsFromImage, extractWordsFromText } from './services/gemini';
+import {
+  AUTO_MODEL,
+  setGeminiApiKey,
+  setGeminiModel,
+  setGeminiLiveModel,
+  resolveBestModels,
+  generateVocabulary,
+  extractWordsFromImage,
+  extractWordsFromText,
+} from './services/gemini';
 import { saveCustomList } from './services/history';
 import {
   trackScreenView,
@@ -24,23 +31,59 @@ import {
   setAnalyticsUserProperties,
 } from './services/analytics';
 
+// Lazy-load secondary screens to keep initial bundle small and fast
+const LearningScreen = lazy(() =>
+  import('./components/LearningScreen').then((m) => ({ default: m.LearningScreen }))
+);
+const SpeakingScreen = lazy(() =>
+  import('./components/SpeakingScreen').then((m) => ({ default: m.SpeakingScreen }))
+);
+const WrittenScreen = lazy(() =>
+  import('./components/WrittenScreen').then((m) => ({ default: m.WrittenScreen }))
+);
+const MicCheckScreen = lazy(() =>
+  import('./components/MicCheckScreen').then((m) => ({ default: m.MicCheckScreen }))
+);
+const ReportScreen = lazy(() =>
+  import('./components/ReportScreen').then((m) => ({ default: m.ReportScreen }))
+);
+const ApiKeySetupScreen = lazy(() =>
+  import('./components/ApiKeySetupScreen').then((m) => ({ default: m.ApiKeySetupScreen }))
+);
+
+interface PendingCalendarPayload {
+  topic: string;
+  finalScore: number;
+  writtenScore: number;
+  speakingScore: number;
+  mistakes: string[];
+  totalWords: number;
+  totalSessionSec: number;
+  level?: string;
+  startTime: Date;
+  endTime: Date;
+}
+
 export default function App() {
   const { t, i18n } = useTranslation();
   const [mode, setMode] = useState<AppMode>('setup');
   const [words, setWords] = useState<Word[]>([]);
   const [speakingResults, setSpeakingResults] = useState<Partial<TestResult>[]>([]);
   const [writtenResults, setWrittenResults] = useState<Partial<TestResult>[]>([]);
-  const [sessionInfo, setSessionInfo] = useState<{topic: string, level: string} | null>(null);
+  const [sessionInfo, setSessionInfo] = useState<{ topic: string; level: string } | null>(null);
   const [sessionStartTime, setSessionStartTime] = useState<Date | null>(null);
-  
+
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [grantedScopes, setGrantedScopes] = useState<string>('');
-  const [isSavingToCalendar, setIsSavingToCalendar] = useState(false);
-  
+  const [calendarSyncStatus, setCalendarSyncStatus] = useState<CalendarSyncStatus>('idle');
+
   const [isCheckingKey, setIsCheckingKey] = useState(false);
   const [showApiKeySetup, setShowApiKeySetup] = useState(false);
   const [appConfig, setAppConfig] = useState<AppConfig | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
+
+  const pendingCalendarPayloadRef = useRef<PendingCalendarPayload | null>(null);
+  const pendingCalendarReauthRef = useRef<boolean>(false);
 
   useEffect(() => {
     if (!accessToken) {
@@ -58,22 +101,28 @@ export default function App() {
       const config = await getConfigFromDrive(token);
       const localVolume = localStorage.getItem('tutorxyz_volume');
       const volume = localVolume ? parseInt(localVolume) : 100;
-      
+      const localAudioEngine = localStorage.getItem('tutorxyz_audio_engine') as AudioEngineMode | null;
+
       if (config && config.geminiApiKey) {
         config.volume = volume;
+        config.audioEngine = localAudioEngine || config.audioEngine || 'ai';
         setGeminiApiKey(config.geminiApiKey);
-        if (config.geminiModel) setGeminiModel(config.geminiModel);
-        if (config.geminiLiveModel) setGeminiLiveModel(config.geminiLiveModel);
+        const standardPref = config.geminiModel || AUTO_MODEL;
+        const livePref = config.geminiLiveModel || AUTO_MODEL;
+        setGeminiModel(standardPref);
+        setGeminiLiveModel(livePref);
+        const resolved = await resolveBestModels(config.geminiApiKey, standardPref, livePref);
         setAppConfig(config);
         setShowApiKeySetup(false);
         setAnalyticsUserProperties({
           teacher_style: config.teacherStyle,
-          gemini_model: config.geminiModel,
-          gemini_live_model: config.geminiLiveModel,
+          gemini_model: resolved.standard,
+          gemini_live_model: resolved.live,
         });
       } else {
         const partialConfig: Partial<AppConfig> = config || {};
         partialConfig.volume = volume;
+        partialConfig.audioEngine = localAudioEngine || 'ai';
         setAppConfig(partialConfig as AppConfig);
         setShowApiKeySetup(true);
       }
@@ -81,24 +130,89 @@ export default function App() {
       if (error.message === 'UNAUTHORIZED') {
         handleLogout();
       } else {
-        console.error("Config check failed", error);
+        console.error('Config check failed', error);
         setShowApiKeySetup(true);
       }
     }
     setIsCheckingKey(false);
   };
 
-  const checkScope = (requiredScope: string) => {
-    if (!grantedScopes) return false;
-    const scopesList = grantedScopes.split(' ');
-    return scopesList.includes(requiredScope);
+  const hasScope = (scopesStr: string, requiredScope: string) => {
+    if (!scopesStr) return false;
+    return scopesStr.split(' ').includes(requiredScope);
+  };
+
+  const checkScope = (requiredScope: string) => hasScope(grantedScopes, requiredScope);
+
+  const syncReportToCalendar = async (
+    payload: PendingCalendarPayload,
+    tokenOverride?: string,
+    scopesOverride?: string
+  ) => {
+    const token = tokenOverride || accessToken;
+    const scopes = scopesOverride ?? grantedScopes;
+    const calendarName = appConfig?.calendarName || t('settings.calendar_default_name');
+
+    const reportBase = {
+      finalScore: payload.finalScore,
+      writtenScore: payload.writtenScore,
+      speakingScore: payload.speakingScore,
+      totalWords: payload.totalWords,
+      mistakesCount: payload.mistakes.length,
+      totalSessionSec: payload.totalSessionSec,
+      topic: payload.topic,
+      level: payload.level,
+    };
+
+    if (!token) {
+      setCalendarSyncStatus('needs_reauth');
+      trackSessionReport({ ...reportBase, calendarSyncStatus: 'skipped' });
+      return;
+    }
+
+    if (
+      !hasScope(scopes, 'https://www.googleapis.com/auth/calendar') ||
+      !hasScope(scopes, 'https://www.googleapis.com/auth/calendar.events')
+    ) {
+      setCalendarSyncStatus('forbidden');
+      trackSessionReport({ ...reportBase, calendarSyncStatus: 'skipped' });
+      return;
+    }
+
+    setCalendarSyncStatus('saving');
+    try {
+      const calendarId = await getOrCreateCalendar(token, calendarName);
+      await addTestResultToCalendar(
+        token,
+        calendarId,
+        payload.topic,
+        payload.finalScore,
+        payload.mistakes,
+        payload.totalWords,
+        payload.startTime,
+        payload.endTime
+      );
+      setCalendarSyncStatus('success');
+      trackSessionReport({ ...reportBase, calendarSyncStatus: 'success' });
+    } catch (error: any) {
+      console.error('Error saving to calendar:', error);
+      trackSessionReport({ ...reportBase, calendarSyncStatus: 'failed' });
+      if (error.message === 'UNAUTHORIZED') {
+        // Keep the user on ReportScreen so their results are never lost!
+        setCalendarSyncStatus('needs_reauth');
+      } else if (error.message === 'FORBIDDEN') {
+        setCalendarSyncStatus('forbidden');
+      } else {
+        setCalendarSyncStatus('failed');
+      }
+    }
   };
 
   const login = useGoogleLogin({
     onSuccess: (response) => {
       const savedState = sessionStorage.getItem('oauth_state');
       if (response.state && response.state !== savedState) {
-        console.error("OAuth state mismatch! CSRF suspected.");
+        console.error('OAuth state mismatch! CSRF suspected.');
         trackAuthEvent('error', { reason: 'oauth_state_mismatch' });
         alert(t('app.alerts.auth_error'));
         sessionStorage.removeItem('oauth_state');
@@ -113,19 +227,29 @@ export default function App() {
       });
       setAccessToken(response.access_token);
       localStorage.setItem('google_access_token', response.access_token);
-      setGrantedScopes(scopes); 
-      checkApiKey(response.access_token);
+      setGrantedScopes(scopes);
+
+      // If user re-authorized specifically to save a pending report to Calendar, retry without wiping state
+      if (pendingCalendarReauthRef.current && pendingCalendarPayloadRef.current && appConfig) {
+        pendingCalendarReauthRef.current = false;
+        syncReportToCalendar(pendingCalendarPayloadRef.current, response.access_token, scopes);
+      } else {
+        checkApiKey(response.access_token);
+      }
     },
     onError: () => {
+      pendingCalendarReauthRef.current = false;
       sessionStorage.removeItem('oauth_state');
       trackAuthEvent('error', { reason: 'oauth_error' });
       alert(t('app.alerts.login_failed'));
     },
     onNonOAuthError: () => {
+      pendingCalendarReauthRef.current = false;
       sessionStorage.removeItem('oauth_state');
       trackAuthEvent('error', { reason: 'non_oauth_error' });
     },
-    scope: 'https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/drive.appdata',
+    scope:
+      'https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/drive.appdata',
     include_granted_scopes: true,
     state: (() => {
       const state = Math.random().toString(36).substring(2, 15);
@@ -145,7 +269,7 @@ export default function App() {
 
   const handleSaveConfig = async (config: AppConfig) => {
     if (!accessToken) return;
-    
+
     if (!checkScope('https://www.googleapis.com/auth/drive.appdata')) {
       const confirm = window.confirm(t('app.alerts.drive_auth_confirm'));
       if (confirm) login();
@@ -156,17 +280,23 @@ export default function App() {
       if (config.volume !== undefined) {
         localStorage.setItem('tutorxyz_volume', config.volume.toString());
       }
+      if (config.audioEngine) {
+        localStorage.setItem('tutorxyz_audio_engine', config.audioEngine);
+      }
       const success = await saveConfigToDrive(accessToken, config);
       if (success) {
         setGeminiApiKey(config.geminiApiKey);
-        if (config.geminiModel) setGeminiModel(config.geminiModel);
-        if (config.geminiLiveModel) setGeminiLiveModel(config.geminiLiveModel);
+        const standardPref = config.geminiModel || AUTO_MODEL;
+        const livePref = config.geminiLiveModel || AUTO_MODEL;
+        setGeminiModel(standardPref);
+        setGeminiLiveModel(livePref);
+        const resolved = await resolveBestModels(config.geminiApiKey, standardPref, livePref);
         setAppConfig(config);
         setShowApiKeySetup(false);
         trackConfigSaved({
           teacherStyle: config.teacherStyle,
-          geminiModel: config.geminiModel,
-          geminiLiveModel: config.geminiLiveModel,
+          geminiModel: resolved.standard,
+          geminiLiveModel: resolved.live,
           volume: config.volume,
         });
       } else {
@@ -185,7 +315,7 @@ export default function App() {
   const handleStart = async (config: any) => {
     setMode('micCheck');
     setIsGenerating(true);
-    
+
     try {
       let generatedWords: Word[] = [];
       let finalTopic = config.topic;
@@ -194,7 +324,13 @@ export default function App() {
 
       if (config.inputMode === 'topic') {
         generatedWords = await generateVocabulary(config.topic, config.level, config.count, lang);
-        const savedList = saveCustomList('topic', generatedWords, `[${config.level}] ${config.topic}`.trim(), config.level, config.topic);
+        const savedList = saveCustomList(
+          'topic',
+          generatedWords,
+          `[${config.level}] ${config.topic}`.trim(),
+          config.level,
+          config.topic
+        );
         finalTopic = savedList.title;
         finalLevel = t('setup.history_label');
       } else if (config.inputMode === 'image' && config.selectedImage && config.imagePreview) {
@@ -215,6 +351,8 @@ export default function App() {
       setWords(generatedWords);
       setSessionInfo({ topic: finalTopic, level: finalLevel });
       setSessionStartTime(new Date());
+      setCalendarSyncStatus('idle');
+      pendingCalendarPayloadRef.current = null;
       trackLessonStart({
         inputMode: config.inputMode,
         level: config.level,
@@ -255,6 +393,8 @@ export default function App() {
     setWords(historicalWords);
     setSessionInfo({ topic, level });
     setSessionStartTime(new Date());
+    setCalendarSyncStatus('idle');
+    pendingCalendarPayloadRef.current = null;
     setMode('micCheck');
     setIsGenerating(false);
     trackLessonStart({
@@ -262,6 +402,29 @@ export default function App() {
       level,
       topic,
       wordCount: historicalWords.length,
+      uiLang: i18n.language,
+    });
+  };
+
+  const handlePracticeMistakes = (weakWords: Word[]) => {
+    if (weakWords.length === 0) return;
+    const baseTopic = sessionInfo?.topic || t('setup.custom_list_label');
+    const reviewSuffix = t('report.review_suffix');
+    const nextTopic = baseTopic.endsWith(reviewSuffix) ? baseTopic : `${baseTopic} ${reviewSuffix}`;
+
+    setWords(weakWords);
+    setSpeakingResults([]);
+    setWrittenResults([]);
+    setSessionInfo({ topic: nextTopic, level: sessionInfo?.level || t('setup.history_label') });
+    setSessionStartTime(new Date());
+    setCalendarSyncStatus('idle');
+    pendingCalendarPayloadRef.current = null;
+    setMode('learning');
+    trackLessonStart({
+      inputMode: 'history',
+      level: sessionInfo?.level || 'review',
+      topic: nextTopic,
+      wordCount: weakWords.length,
       uiLang: i18n.language,
     });
   };
@@ -282,21 +445,20 @@ export default function App() {
   const handleWrittenComplete = async (results: Partial<TestResult>[]) => {
     setWrittenResults(results);
     setMode('report');
-    
+
     const totalWords = words.length;
-    const writtenCorrectCount = results.filter(r => r.writtenCorrect).length;
+    const writtenCorrectCount = results.filter((r) => r.writtenCorrect).length;
     const writtenScore = Math.round((writtenCorrectCount / totalWords) * 100) || 0;
-    
-    const validSpeaking = speakingResults.filter(r => r.speakingScore !== undefined);
-    const avgSpeakingScore = validSpeaking.length > 0 
-      ? Math.round(validSpeaking.reduce((acc, curr) => acc + (curr.speakingScore || 0), 0) / validSpeaking.length)
-      : 0;
+
+    const validSpeaking = speakingResults.filter((r) => r.speakingScore !== undefined);
+    const avgSpeakingScore =
+      validSpeaking.length > 0
+        ? Math.round(validSpeaking.reduce((acc, curr) => acc + (curr.speakingScore || 0), 0) / validSpeaking.length)
+        : 0;
 
     const finalScore = Math.round((writtenScore + avgSpeakingScore) / 2);
-    
-    const mistakes = results
-      .filter(r => !r.writtenCorrect)
-      .map(r => r.word);
+
+    const mistakes = results.filter((r) => !r.writtenCorrect && r.word).map((r) => r.word as string);
 
     const endTime = new Date();
     const startTime = sessionStartTime || new Date(endTime.getTime() - 30 * 60000);
@@ -304,48 +466,47 @@ export default function App() {
       ? Math.round((endTime.getTime() - sessionStartTime.getTime()) / 1000)
       : 0;
 
-    const reportBase = {
+    const payload: PendingCalendarPayload = {
+      topic: sessionInfo?.topic || t('setup.custom_list_label'),
+      level: sessionInfo?.level,
       finalScore,
       writtenScore,
       speakingScore: avgSpeakingScore,
+      mistakes,
       totalWords,
-      mistakesCount: mistakes.length,
       totalSessionSec,
-      topic: sessionInfo?.topic,
-      level: sessionInfo?.level,
+      startTime,
+      endTime,
     };
 
-    if (accessToken && sessionInfo && appConfig) {
-      setIsSavingToCalendar(true);
-      try {
-        if (!checkScope('https://www.googleapis.com/auth/calendar') || !checkScope('https://www.googleapis.com/auth/calendar.events')) {
-          trackSessionReport({ ...reportBase, calendarSyncStatus: 'skipped' });
-          const confirm = window.confirm(t('app.alerts.calendar_auth_confirm'));
-          if (confirm) login();
-          return;
-        }
+    pendingCalendarPayloadRef.current = payload;
 
-        const calendarId = await getOrCreateCalendar(accessToken, appConfig.calendarName);
-        await addTestResultToCalendar(accessToken, calendarId, sessionInfo.topic, finalScore, mistakes, words.length, startTime, endTime);
-        
-        trackSessionReport({ ...reportBase, calendarSyncStatus: 'success' });
-        alert(t('app.alerts.save_calendar_success'));
-      } catch (error: any) {
-        console.error("Error saving to calendar:", error);
-        trackSessionReport({ ...reportBase, calendarSyncStatus: 'failed' });
-        if (error.message === 'UNAUTHORIZED') {
-          alert(t('app.alerts.login_expired'));
-          handleLogout();
-        } else if (error.message === 'FORBIDDEN') {
-          alert(t('app.alerts.calendar_forbidden'));
-        } else {
-          alert(t('app.alerts.save_calendar_failed'));
-        }
-      } finally {
-        setIsSavingToCalendar(false);
-      }
+    if (sessionInfo && appConfig) {
+      await syncReportToCalendar(payload);
     } else {
-      trackSessionReport({ ...reportBase, calendarSyncStatus: 'skipped' });
+      trackSessionReport({
+        finalScore,
+        writtenScore,
+        speakingScore: avgSpeakingScore,
+        totalWords,
+        mistakesCount: mistakes.length,
+        totalSessionSec,
+        topic: sessionInfo?.topic,
+        level: sessionInfo?.level,
+        calendarSyncStatus: 'skipped',
+      });
+    }
+  };
+
+  const handleRetryCalendarSync = (requireReauth: boolean) => {
+    const payload = pendingCalendarPayloadRef.current;
+    if (!payload) return;
+
+    if (requireReauth) {
+      pendingCalendarReauthRef.current = true;
+      login();
+    } else {
+      syncReportToCalendar(payload);
     }
   };
 
@@ -355,6 +516,9 @@ export default function App() {
     setWrittenResults([]);
     setSessionInfo(null);
     setSessionStartTime(null);
+    setCalendarSyncStatus('idle');
+    pendingCalendarPayloadRef.current = null;
+    pendingCalendarReauthRef.current = false;
     setMode('setup');
   };
 
@@ -365,6 +529,13 @@ export default function App() {
     { id: 'written', icon: PenTool, label: t('app.steps.written') },
     { id: 'report', icon: BarChart, label: t('app.steps.report') },
   ];
+
+  const screenFallback = (
+    <div className="flex flex-col items-center justify-center h-full min-h-[50vh] gap-4 text-slate-500">
+      <Loader2 className="w-10 h-10 text-indigo-600 animate-spin" />
+      <p className="text-base font-medium">{t('app.loading.loading_screen')}</p>
+    </div>
+  );
 
   if (!accessToken) {
     return (
@@ -391,11 +562,13 @@ export default function App() {
   if (showApiKeySetup) {
     return (
       <div className="min-h-screen bg-slate-100">
-        <ApiKeySetupScreen 
-          onSave={handleSaveConfig} 
-          initialConfig={appConfig || undefined}
-          onCancel={appConfig ? () => setShowApiKeySetup(false) : undefined}
-        />
+        <Suspense fallback={screenFallback}>
+          <ApiKeySetupScreen
+            onSave={handleSaveConfig}
+            initialConfig={appConfig || undefined}
+            onCancel={appConfig ? () => setShowApiKeySetup(false) : undefined}
+          />
+        </Suspense>
       </div>
     );
   }
@@ -406,34 +579,42 @@ export default function App() {
         <div className="flex items-center gap-2 md:gap-12 min-w-max pr-4">
           {steps.map((step, index) => {
             const isActive = mode === step.id || (mode === 'micCheck' && step.id === 'setup');
-            const currentIndex = steps.findIndex(s => s.id === (mode === 'micCheck' ? 'setup' : mode));
+            const currentIndex = steps.findIndex((s) => s.id === (mode === 'micCheck' ? 'setup' : mode));
             const isPast = currentIndex > index;
             const Icon = step.icon;
-            
+
             return (
               <div key={step.id} className="flex items-center gap-2 md:gap-3">
-                <div className={`flex items-center justify-center w-10 h-10 md:w-12 md:h-12 rounded-full transition-colors shrink-0 ${
-                  isActive ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-200' : 
-                  isPast ? 'bg-indigo-100 text-indigo-600' : 'bg-slate-100 text-slate-400'
-                }`}>
+                <div
+                  className={`flex items-center justify-center w-10 h-10 md:w-12 md:h-12 rounded-full transition-colors shrink-0 ${
+                    isActive
+                      ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-200'
+                      : isPast
+                        ? 'bg-indigo-100 text-indigo-600'
+                        : 'bg-slate-100 text-slate-400'
+                  }`}
+                >
                   <Icon className="w-5 h-5 md:w-6 md:h-6" />
                 </div>
-                <span className={`hidden md:block font-bold text-lg ${
-                  isActive ? 'text-indigo-900' : 
-                  isPast ? 'text-indigo-600' : 'text-slate-400'
-                }`}>
+                <span
+                  className={`hidden md:block font-bold text-lg ${
+                    isActive ? 'text-indigo-900' : isPast ? 'text-indigo-600' : 'text-slate-400'
+                  }`}
+                >
                   {step.label}
                 </span>
                 {index < steps.length - 1 && (
-                  <div className={`hidden md:block w-12 h-1 rounded-full ml-2 md:ml-4 ${
-                    isPast ? 'bg-indigo-200' : 'bg-slate-200'
-                  }`} />
+                  <div
+                    className={`hidden md:block w-12 h-1 rounded-full ml-2 md:ml-4 ${
+                      isPast ? 'bg-indigo-200' : 'bg-slate-200'
+                    }`}
+                  />
                 )}
               </div>
             );
           })}
         </div>
-        
+
         <div className="shrink-0 ml-2">
           <div className="flex items-center gap-2 md:gap-4">
             <button
@@ -445,7 +626,7 @@ export default function App() {
               <Settings className="w-5 h-5" />
               <span className="hidden sm:block">{t('app.nav.settings')}</span>
             </button>
-            <button 
+            <button
               onClick={handleLogout}
               className="flex items-center gap-2 px-3 py-2 md:px-4 md:py-2 text-slate-600 hover:bg-slate-100 rounded-full transition-colors"
               aria-label={t('app.nav.logout')}
@@ -458,41 +639,66 @@ export default function App() {
       </header>
 
       <main className="flex-1 overflow-hidden relative">
-        {isSavingToCalendar && (
-          <div className="absolute inset-0 z-50 bg-white/50 backdrop-blur-sm flex items-center justify-center">
-            <div className="bg-white p-6 rounded-2xl shadow-xl flex flex-col items-center gap-4">
-              <Loader2 className="w-10 h-10 text-indigo-600 animate-spin" />
-              <p className="text-lg font-bold text-slate-700">{t('app.loading.saving_calendar')}</p>
-            </div>
-          </div>
-        )}
-        {mode === 'setup' && <SetupScreen onStart={handleStart} onHistoryStart={handleHistoricalStart} />}
-        {mode === 'micCheck' && (
-          <MicCheckScreen 
-            onComplete={handleMicCheckComplete} 
-            onSkip={handleMicCheckComplete} 
-            isReady={!isGenerating}
-          />
-        )}
-        {mode === 'learning' && <LearningScreen words={words} onComplete={handleLearningComplete} onRestart={handleRestart} teacherStyle={appConfig?.teacherStyle || 'enthusiastic'} volume={appConfig?.volume ?? 100} />}
-        {mode === 'speaking' && <SpeakingScreen words={words} onComplete={handleSpeakingComplete} onRestart={handleRestart} teacherStyle={appConfig?.teacherStyle || 'enthusiastic'} volume={appConfig?.volume ?? 100} />}
-        {mode === 'written' && <WrittenScreen words={words} onComplete={handleWrittenComplete} onRestart={handleRestart} />}
-        {mode === 'report' && (
-          <ReportScreen 
-            words={words} 
-            speakingResults={speakingResults} 
-            writtenResults={writtenResults} 
-            onRestart={handleRestart} 
-          />
-        )}
+        <Suspense fallback={screenFallback}>
+          {mode === 'setup' && <SetupScreen onStart={handleStart} onHistoryStart={handleHistoricalStart} />}
+          {mode === 'micCheck' && (
+            <MicCheckScreen
+              onComplete={handleMicCheckComplete}
+              onSkip={handleMicCheckComplete}
+              isReady={!isGenerating}
+            />
+          )}
+          {mode === 'learning' && (
+            <LearningScreen
+              words={words}
+              onComplete={handleLearningComplete}
+              onRestart={handleRestart}
+              teacherStyle={appConfig?.teacherStyle || 'enthusiastic'}
+              volume={appConfig?.volume ?? 100}
+              audioEngine={appConfig?.audioEngine || 'ai'}
+              onAudioEngineChange={(nextEngine) => {
+                localStorage.setItem('tutorxyz_audio_engine', nextEngine);
+                setAppConfig((prev) => (prev ? { ...prev, audioEngine: nextEngine } : prev));
+              }}
+            />
+          )}
+          {mode === 'speaking' && (
+            <SpeakingScreen
+              words={words}
+              onComplete={handleSpeakingComplete}
+              onRestart={handleRestart}
+              teacherStyle={appConfig?.teacherStyle || 'enthusiastic'}
+              volume={appConfig?.volume ?? 100}
+            />
+          )}
+          {mode === 'written' && (
+            <WrittenScreen words={words} onComplete={handleWrittenComplete} onRestart={handleRestart} />
+          )}
+          {mode === 'report' && (
+            <ReportScreen
+              words={words}
+              speakingResults={speakingResults}
+              writtenResults={writtenResults}
+              onRestart={handleRestart}
+              onPracticeMistakes={handlePracticeMistakes}
+              calendarSyncStatus={calendarSyncStatus}
+              onRetryCalendarSync={handleRetryCalendarSync}
+            />
+          )}
+        </Suspense>
       </main>
 
       <footer className="bg-white border-t border-slate-200 py-3 px-4 text-center">
-        <div className="flex justify-center gap-4 text-xs font-medium">
-          <a href="/privacy.html" className="text-slate-500 hover:text-indigo-600 transition-colors">{t('app.footer.privacy')}</a>
-          <a href="/terms.html" className="text-slate-500 hover:text-indigo-600 transition-colors">{t('app.footer.terms')}</a>
+        <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 text-xs font-medium">
+          <a href="/privacy.html" className="text-slate-500 hover:text-indigo-600 transition-colors">
+            {t('app.footer.privacy')}
+          </a>
+          <a href="/terms.html" className="text-slate-500 hover:text-indigo-600 transition-colors">
+            {t('app.footer.terms')}
+          </a>
           <span className="text-slate-300">|</span>
           <span className="text-slate-400">© 2026 tutorxyz</span>
+          <VersionBadge />
         </div>
       </footer>
     </div>

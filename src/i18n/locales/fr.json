@@ -91,7 +91,18 @@
     "example": "Exemple",
     "complete": "Terminer",
     "next": "Suivant",
-    "prev": "Précédent"
+    "prev": "Précédent",
+    "voice_ai": "Voix IA",
+    "voice_ai_hint": "Voix IA naturelle (préchargement et cache)",
+    "voice_fast": "Voix rapide",
+    "voice_fast_hint": "Voix instantanée du navigateur (0 latence)",
+    "shortcuts": {
+      "nav": "Préc. / Suiv.",
+      "pronounce": "Mot",
+      "example": "Exemple",
+      "explain": "Expliquer",
+      "stop": "Arrêter"
+    }
   },
   "speaking": {
     "title": "Test Oral en Temps Réel",
@@ -106,8 +117,25 @@
     "mic_wait": "Attendez que le professeur termine",
     "mic_active": "Parlez maintenant",
     "instruction": "Parlez directement au micro. Le professeur répondra en temps réel.\nComprend :",
-    "initial_prompt": "Bonjour professeur, je suis prêt. Commençons !",
-    "live_status": "En direct"
+    "initial_prompt": "Bonjour ! Je suis prêt pour le test de prononciation et d’épellation en anglais. Veuillez annoncer le premier mot anglais.",
+    "live_status": "En direct",
+    "instruction_en_only": "Le professeur prononce un mot anglais. Répétez-le et épelez-le lettre par lettre en anglais (ex. : apple, A-P-P-L-E). Le test se termine automatiquement après le dernier mot.",
+    "progress_label": "Progression du test",
+    "testing_now": "En cours",
+    "wrapping_up": "Tous les mots terminés, calcul du score...",
+    "auto_finished_feedback": "Tous les mots et épellations en anglais sont terminés !",
+    "manual_finished_feedback": "Test oral terminé.",
+    "finish_early_button": "Terminer et passer à l’écrit",
+    "connection_error": "Connexion vocale interrompue. Réessayez ou passez à l’examen écrit.",
+    "retry_connect": "Reconnecter",
+    "helpers": {
+      "repeat": "Répéter",
+      "hint": "Indice",
+      "skip": "Passer",
+      "sent_repeat": "Demande de répétition envoyée au professeur...",
+      "sent_hint": "Demande d’indice d’épellation envoyée...",
+      "sent_skip": "Passage au mot suivant demandé..."
+    }
   },
   "written": {
     "title": "Test Écrit",
@@ -134,7 +162,18 @@
       "ai_feedback": "Conseil IA"
     },
     "restart": "Nouvelle leçon",
-    "calendar_link": "Voir sur Google Calendar"
+    "calendar_link": "Voir sur Google Calendar",
+    "practice_mistakes": "Réviser les mots ratés / faibles ({{count}})",
+    "review_suffix": "(Révision)",
+    "calendar_sync": {
+      "saving": "Enregistrement dans Google Agenda...",
+      "success": "Résultats synchronisés avec Google Agenda !",
+      "needs_reauth": "Votre session Google a expiré, mais votre rapport est conservé. Réautorisez pour l’enregistrer dans l’Agenda.",
+      "forbidden": "Autorisation Google Agenda manquante. Réautorisez en cochant l’accès Agenda.",
+      "failed": "Échec de la synchronisation avec Google Agenda. Cliquez ci-dessous pour réessayer.",
+      "reauth_button": "Réautoriser et enregistrer",
+      "retry_button": "Réessayer l’enregistrement"
+    }
   },
   "app": {
     "steps": {
@@ -150,7 +189,8 @@
     },
     "loading": {
       "checking_config": "VÉRIFICATION...",
-      "saving_calendar": "Sauvegarde Calendar..."
+      "saving_calendar": "Sauvegarde Calendar...",
+      "loading_screen": "Chargement..."
     },
     "alerts": {
       "auth_error": "Erreur d'authentification.",
@@ -166,6 +206,9 @@
     "footer": {
       "privacy": "Confidentialité",
       "terms": "Conditions"
+    },
+    "version": {
+      "new_available": "Nouvelle version disponible"
     }
   },
   "calendar": {
@@ -230,7 +273,10 @@
       "standard_label": "Modèle auxiliaire (texte/images)",
       "live_label": "Modèle de conversation (Gemini Live)",
       "volume_label": "Volume de la voix",
-      "volume_adjust_hint": "Adjust Voice Level Intensity (Ajuster l'intensité)"
+      "volume_adjust_hint": "Adjust Voice Level Intensity (Ajuster l'intensité)",
+      "auto_option": "Sélection automatique du meilleur modèle (Recommandé)",
+      "auto_summary_title": "Modèles actifs",
+      "flashcard_voice_label": "Moteur vocal des cartes"
     }
   },
   "mic_check": {

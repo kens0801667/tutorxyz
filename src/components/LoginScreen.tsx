@@ -2,6 +2,7 @@ import React from 'react';
 import { BookOpen, LogIn, Calendar, HardDrive, Globe } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { trackLanguageChange } from '../services/analytics';
+import { VersionBadge } from './VersionBadge';
 
 interface Props {
   onLogin: () => void;
@@ -116,9 +117,10 @@ export function LoginScreen({ onLogin }: Props) {
           <a href="/terms.html" className="text-indigo-600 hover:text-indigo-800 transition-colors">{t('login.terms')}</a>
           <a href="mailto:support@tutorxyz.ken7.me" className="text-slate-500 hover:text-slate-700 transition-colors">{t('login.contact')}</a>
         </div>
-        <p className="text-slate-400 text-xs">
-          {t('login.copyright')}
-        </p>
+        <div className="flex flex-wrap items-center justify-center gap-2 text-slate-400 text-xs">
+          <span>{t('login.copyright')}</span>
+          <VersionBadge />
+        </div>
       </footer>
     </div>
   );

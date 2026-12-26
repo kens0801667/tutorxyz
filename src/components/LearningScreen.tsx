@@ -1,10 +1,17 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Volume2, ChevronRight, ChevronLeft, Loader2, Play } from 'lucide-react';
+import { Volume2, ChevronRight, ChevronLeft, Loader2, Play, Zap, Sparkles, Square } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Word, TeacherStyle } from '../types';
-import { generateAudio, generateTeacherScript, getVoiceConfig } from '../services/gemini';
+import {
+  generateAudio,
+  prefetchAudio,
+  buildLocalTeacherScript,
+  getVoiceConfig,
+} from '../services/gemini';
 import { trackLearningAction } from '../services/analytics';
+
+export type AudioEngineMode = 'ai' | 'browser';
 
 interface Props {
   words: Word[];
@@ -12,17 +19,33 @@ interface Props {
   onRestart: () => void;
   teacherStyle: TeacherStyle;
   volume: number;
+  audioEngine?: AudioEngineMode;
+  onAudioEngineChange?: (mode: AudioEngineMode) => void;
 }
 
-export function LearningScreen({ words, onComplete, onRestart, teacherStyle, volume }: Props) {
+export function LearningScreen({
+  words,
+  onComplete,
+  onRestart,
+  teacherStyle,
+  volume,
+  audioEngine = 'ai',
+  onAudioEngineChange,
+}: Props) {
   const { t, i18n } = useTranslation();
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [localAudioEngine, setLocalAudioEngine] = useState<AudioEngineMode>(audioEngine);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [isLoadingAudio, setIsLoadingAudio] = useState(false);
+  const [loadingTarget, setLoadingTarget] = useState<'word' | 'script' | 'example' | null>(null);
+
   const audioSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const gainNodeRef = useRef<GainNode | null>(null);
   const playIdRef = useRef<number>(0);
+
+  useEffect(() => {
+    setLocalAudioEngine(audioEngine);
+  }, [audioEngine]);
 
   useEffect(() => {
     if (gainNodeRef.current) {
@@ -32,12 +55,25 @@ export function LearningScreen({ words, onComplete, onRestart, teacherStyle, vol
 
   const word = words[currentIndex];
 
-  const stopCurrentAudio = () => {
+  // Background-preload current word & example (and next word) when using AI voice
+  useEffect(() => {
+    if (localAudioEngine !== 'ai' || !word) return;
+    prefetchAudio(word.word, teacherStyle);
+    if (word.exampleSentence) {
+      prefetchAudio(word.exampleSentence, teacherStyle);
+    }
+    const nextWord = words[currentIndex + 1];
+    if (nextWord) {
+      prefetchAudio(nextWord.word, teacherStyle);
+    }
+  }, [currentIndex, word, words, teacherStyle, localAudioEngine]);
+
+  const stopCurrentAudio = useCallback(() => {
     playIdRef.current += 1;
     if (audioSourceRef.current) {
       try {
         audioSourceRef.current.stop();
-      } catch (e) {
+      } catch {
         // ignore
       }
       audioSourceRef.current = null;
@@ -46,59 +82,95 @@ export function LearningScreen({ words, onComplete, onRestart, teacherStyle, vol
       window.speechSynthesis.cancel();
     }
     setIsPlaying(false);
-  };
+    setLoadingTarget(null);
+  }, []);
 
   useEffect(() => {
     return () => {
       stopCurrentAudio();
-      if (audioContextRef.current) {
-        audioContextRef.current.close();
+      if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
+        audioContextRef.current.close().catch(() => {});
       }
     };
-  }, []);
+  }, [stopCurrentAudio]);
 
-  const playAudio = async (text: string) => {
-    if (isPlaying || isLoadingAudio) return;
-    
-    setIsLoadingAudio(true);
-    const currentPlayId = ++playIdRef.current;
-    
-    const fallbackToBrowserTTS = () => {
+  const speakWithBrowserTTS = useCallback(
+    (text: string, currentPlayId: number, langOverride?: string) => {
       if (playIdRef.current !== currentPlayId) return;
       if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
         const utterance = new SpeechSynthesisUtterance(text);
-        
+
         const voiceConfig = getVoiceConfig(teacherStyle);
-        utterance.lang = voiceConfig.lang;
+        const targetLang = langOverride || voiceConfig.lang;
+        utterance.lang = targetLang;
         utterance.pitch = voiceConfig.pitch;
         utterance.rate = voiceConfig.rate;
         utterance.volume = volume / 100;
-        
+
+        // Pick a matching voice when available for clearer pronunciation
+        const voices = window.speechSynthesis.getVoices();
+        if (voices.length > 0) {
+          const prefix = targetLang.toLowerCase().split('-')[0];
+          const preferred =
+            voices.find((v) => v.lang.toLowerCase() === targetLang.toLowerCase()) ||
+            voices.find((v) => v.lang.toLowerCase().startsWith(prefix));
+          if (preferred) {
+            utterance.voice = preferred;
+          }
+        }
+
         utterance.onstart = () => {
-          if (playIdRef.current === currentPlayId) setIsPlaying(true);
+          if (playIdRef.current === currentPlayId) {
+            setLoadingTarget(null);
+            setIsPlaying(true);
+          }
         };
         utterance.onend = () => {
-          if (playIdRef.current === currentPlayId) setIsPlaying(false);
+          if (playIdRef.current === currentPlayId) {
+            setIsPlaying(false);
+            setLoadingTarget(null);
+          }
         };
         utterance.onerror = () => {
-          if (playIdRef.current === currentPlayId) setIsPlaying(false);
+          if (playIdRef.current === currentPlayId) {
+            setIsPlaying(false);
+            setLoadingTarget(null);
+          }
         };
+
+        setIsPlaying(true);
+        setLoadingTarget(null);
         window.speechSynthesis.speak(utterance);
       } else {
         setIsPlaying(false);
+        setLoadingTarget(null);
       }
-    };
+    },
+    [teacherStyle, volume]
+  );
+
+  const playAudio = async (
+    text: string,
+    target: 'word' | 'script' | 'example',
+    langOverride?: string
+  ) => {
+    stopCurrentAudio();
+    const currentPlayId = playIdRef.current;
+
+    if (localAudioEngine === 'browser') {
+      speakWithBrowserTTS(text, currentPlayId, langOverride);
+      return;
+    }
+
+    setLoadingTarget(target);
 
     try {
       const base64Audio = await generateAudio(text, teacherStyle);
       if (playIdRef.current !== currentPlayId) return;
-      
+
       if (base64Audio) {
-        stopCurrentAudio();
-        playIdRef.current = currentPlayId;
-        
-        if (!audioContextRef.current) {
+        if (!audioContextRef.current || audioContextRef.current.state === 'closed') {
           audioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
           const mainGainNode = audioContextRef.current.createGain();
           mainGainNode.gain.value = volume / 100;
@@ -109,14 +181,14 @@ export function LearningScreen({ words, onComplete, onRestart, teacherStyle, vol
         if (audioContext.state === 'suspended') {
           await audioContext.resume();
         }
-        
+
         const binaryString = window.atob(base64Audio);
         const len = binaryString.length;
         const bytes = new Uint8Array(len);
         for (let i = 0; i < len; i++) {
           bytes[i] = binaryString.charCodeAt(i);
         }
-        
+
         const int16Array = new Int16Array(bytes.buffer);
         const float32Array = new Float32Array(int16Array.length);
         for (let i = 0; i < int16Array.length; i++) {
@@ -128,58 +200,85 @@ export function LearningScreen({ words, onComplete, onRestart, teacherStyle, vol
 
         const source = audioContext.createBufferSource();
         source.buffer = audioBuffer;
-        
+
         if (gainNodeRef.current) {
           source.connect(gainNodeRef.current);
         } else {
           source.connect(audioContext.destination);
         }
-        
+
         source.onended = () => {
           if (playIdRef.current === currentPlayId) {
             setIsPlaying(false);
             audioSourceRef.current = null;
           }
         };
-        
+
         audioSourceRef.current = source;
+        setLoadingTarget(null);
         setIsPlaying(true);
         source.start();
       } else {
-        fallbackToBrowserTTS();
+        speakWithBrowserTTS(text, currentPlayId, langOverride);
       }
     } catch (error) {
-      console.warn("Audio generation failed, using fallback:", error);
-      fallbackToBrowserTTS();
+      console.warn('Audio generation failed, using fallback:', error);
+      speakWithBrowserTTS(text, currentPlayId, langOverride);
     } finally {
       if (playIdRef.current === currentPlayId) {
-        setIsLoadingAudio(false);
+        setLoadingTarget(null);
       }
     }
   };
 
+  const handlePronounceWord = () => {
+    trackLearningAction({
+      action: 'pronounce_word',
+      wordIndex: currentIndex,
+      totalWords: words.length,
+      teacherStyle,
+    });
+    playAudio(word.word, 'word', getVoiceConfig(teacherStyle).lang);
+  };
+
+  const handlePlayExample = () => {
+    trackLearningAction({
+      action: 'play_example',
+      wordIndex: currentIndex,
+      totalWords: words.length,
+      teacherStyle,
+    });
+    playAudio(word.exampleSentence, 'example', getVoiceConfig(teacherStyle).lang);
+  };
+
   const playTeacherScript = async () => {
-    if (isPlaying || isLoadingAudio) return;
     trackLearningAction({
       action: 'play_teacher_script',
       wordIndex: currentIndex,
       totalWords: words.length,
       teacherStyle,
     });
-    setIsLoadingAudio(true);
-    try {
-      const script = await generateTeacherScript(word.word, word.translation, i18n.language);
-      await playAudio(script);
-    } catch (error) {
-      console.error(error);
-      setIsLoadingAudio(false);
-    }
+    // Build the script locally in 0ms instead of making a slow extra LLM round-trip before TTS
+    const script = buildLocalTeacherScript(word, i18n.language);
+    const scriptLang =
+      i18n.language === 'zh-Hant'
+        ? 'zh-TW'
+        : i18n.language === 'zh-Hans'
+          ? 'zh-CN'
+          : i18n.language;
+    await playAudio(script, 'script', scriptLang);
+  };
+
+  const toggleAudioEngine = (nextMode: AudioEngineMode) => {
+    stopCurrentAudio();
+    setLocalAudioEngine(nextMode);
+    onAudioEngineChange?.(nextMode);
   };
 
   const handleNext = () => {
     stopCurrentAudio();
     if (currentIndex < words.length - 1) {
-      setCurrentIndex(prev => prev + 1);
+      setCurrentIndex((prev) => prev + 1);
     } else {
       trackLearningAction({
         action: 'complete',
@@ -194,15 +293,96 @@ export function LearningScreen({ words, onComplete, onRestart, teacherStyle, vol
   const handlePrev = () => {
     stopCurrentAudio();
     if (currentIndex > 0) {
-      setCurrentIndex(prev => prev - 1);
+      setCurrentIndex((prev) => prev - 1);
     }
   };
 
+  // Keyboard shortcuts for fast desktop study: ←/→ navigate, Space pronounce, E example, T explain, Esc stop
+  const shortcutHandlersRef = useRef({
+    handlePrev,
+    handleNext,
+    handlePronounceWord,
+    handlePlayExample,
+    playTeacherScript,
+    stopCurrentAudio,
+  });
+  shortcutHandlersRef.current = {
+    handlePrev,
+    handleNext,
+    handlePronounceWord,
+    handlePlayExample,
+    playTeacherScript,
+    stopCurrentAudio,
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+        return;
+      }
+
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        shortcutHandlersRef.current.handlePrev();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        shortcutHandlersRef.current.handleNext();
+      } else if (e.code === 'Space') {
+        e.preventDefault();
+        shortcutHandlersRef.current.handlePronounceWord();
+      } else if (e.key.toLowerCase() === 'e') {
+        e.preventDefault();
+        shortcutHandlersRef.current.handlePlayExample();
+      } else if (e.key.toLowerCase() === 't') {
+        e.preventDefault();
+        shortcutHandlersRef.current.playTeacherScript();
+      } else if (e.key === 'Escape') {
+        shortcutHandlersRef.current.stopCurrentAudio();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   return (
     <div className="flex flex-col h-full max-w-4xl mx-auto p-4 sm:p-6">
-      <div className="flex flex-wrap justify-between items-center gap-4 mb-6 sm:mb-8">
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-6 sm:mb-8">
         <h2 className="text-xl sm:text-2xl font-bold text-slate-700 whitespace-nowrap">{t('learning.title')}</h2>
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          {/* Quick voice engine switcher: AI Voice (cached/preloaded) vs Instant Browser TTS */}
+          <div className="inline-flex bg-slate-100 p-0.5 rounded-full border border-slate-200 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => toggleAudioEngine('ai')}
+              className={`px-2.5 py-1.5 rounded-full flex items-center gap-1 transition-all ${
+                localAudioEngine === 'ai'
+                  ? 'bg-white text-indigo-600 shadow-sm'
+                  : 'text-slate-500 hover:text-slate-700'
+              }`}
+              title={t('learning.voice_ai_hint')}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{t('learning.voice_ai')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleAudioEngine('browser')}
+              className={`px-2.5 py-1.5 rounded-full flex items-center gap-1 transition-all ${
+                localAudioEngine === 'browser'
+                  ? 'bg-white text-emerald-600 shadow-sm'
+                  : 'text-slate-500 hover:text-slate-700'
+              }`}
+              title={t('learning.voice_fast_hint')}
+            >
+              <Zap className="w-3.5 h-3.5" />
+              <span>{t('learning.voice_fast')}</span>
+            </button>
+          </div>
+
           <button
             onClick={() => {
               trackLearningAction({
@@ -255,37 +435,59 @@ export function LearningScreen({ words, onComplete, onRestart, teacherStyle, vol
               <p className="text-2xl sm:text-3xl text-indigo-600 font-medium">{word.translation}</p>
             </div>
 
-            <div className="flex gap-4 mb-6 sm:mb-10">
-              <button 
-                onClick={() => playAudio(word.word)}
-                disabled={isLoadingAudio || isPlaying}
+            <div className="flex items-center gap-4 mb-6 sm:mb-10">
+              <button
+                onClick={handlePronounceWord}
+                disabled={loadingTarget === 'word'}
                 className="w-16 h-16 sm:w-20 sm:h-20 bg-indigo-50 text-indigo-600 rounded-full flex items-center justify-center hover:bg-indigo-100 transition-colors disabled:opacity-50 flex-shrink-0"
                 title={t('learning.pronounce')}
                 aria-label={t('learning.pronounce')}
               >
-                {isLoadingAudio ? <Loader2 className="w-8 h-8 sm:w-10 sm:h-10 animate-spin" /> : <Volume2 className="w-8 h-8 sm:w-10 sm:h-10" />}
+                {loadingTarget === 'word' ? (
+                  <Loader2 className="w-8 h-8 sm:w-10 sm:h-10 animate-spin" />
+                ) : (
+                  <Volume2 className="w-8 h-8 sm:w-10 sm:h-10" />
+                )}
               </button>
-              <button 
+              <button
                 onClick={playTeacherScript}
-                disabled={isLoadingAudio || isPlaying}
+                disabled={loadingTarget === 'script'}
                 className="w-16 h-16 sm:w-20 sm:h-20 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center hover:bg-emerald-100 transition-colors disabled:opacity-50 flex-shrink-0"
                 title={t('learning.explanation')}
                 aria-label={t('learning.explanation')}
               >
-                {isLoadingAudio ? <Loader2 className="w-8 h-8 sm:w-10 sm:h-10 animate-spin" /> : <Play className="w-8 h-8 sm:w-10 sm:h-10 ml-1" />}
+                {loadingTarget === 'script' ? (
+                  <Loader2 className="w-8 h-8 sm:w-10 sm:h-10 animate-spin" />
+                ) : (
+                  <Play className="w-8 h-8 sm:w-10 sm:h-10 ml-1" />
+                )}
               </button>
+              {isPlaying && (
+                <button
+                  onClick={stopCurrentAudio}
+                  className="w-12 h-12 sm:w-14 sm:h-14 bg-red-50 text-red-500 rounded-full flex items-center justify-center hover:bg-red-100 transition-colors flex-shrink-0"
+                  title="Stop"
+                  aria-label="Stop"
+                >
+                  <Square className="w-5 h-5 fill-current" />
+                </button>
+              )}
             </div>
 
             <div className="w-full bg-slate-50 rounded-2xl sm:rounded-3xl p-5 sm:p-8 text-left border border-slate-100">
               <div className="flex justify-between items-start mb-2 sm:mb-4">
                 <h3 className="text-lg sm:text-xl font-bold text-slate-400 uppercase tracking-wider">{t('learning.example')}</h3>
-                <button 
-                  onClick={() => playAudio(word.exampleSentence)}
-                  disabled={isLoadingAudio || isPlaying}
+                <button
+                  onClick={handlePlayExample}
+                  disabled={loadingTarget === 'example'}
                   className="text-indigo-500 hover:text-indigo-700 disabled:opacity-50 flex-shrink-0"
                   aria-label={t('learning.example_audio')}
                 >
-                  <Volume2 className="w-5 h-5 sm:w-6 sm:h-6" />
+                  {loadingTarget === 'example' ? (
+                    <Loader2 className="w-5 h-5 sm:w-6 sm:h-6 animate-spin" />
+                  ) : (
+                    <Volume2 className="w-5 h-5 sm:w-6 sm:h-6" />
+                  )}
                 </button>
               </div>
               <p className="text-xl sm:text-2xl text-slate-800 font-medium mb-2 sm:mb-3 leading-relaxed">{word.exampleSentence}</p>
@@ -296,7 +498,7 @@ export function LearningScreen({ words, onComplete, onRestart, teacherStyle, vol
       </div>
 
       <div className="flex justify-between items-center mt-4 sm:mt-8 gap-4">
-        <button 
+        <button
           onClick={handlePrev}
           disabled={currentIndex === 0}
           className="p-4 sm:p-6 bg-white rounded-full shadow-md text-slate-600 hover:bg-slate-50 disabled:opacity-30 transition-all flex-shrink-0"
@@ -304,13 +506,38 @@ export function LearningScreen({ words, onComplete, onRestart, teacherStyle, vol
         >
           <ChevronLeft className="w-6 h-6 sm:w-8 h-8" />
         </button>
-        <button 
+        <button
           onClick={handleNext}
           className="flex-1 sm:flex-none px-6 sm:px-10 py-4 sm:py-5 bg-indigo-600 text-white text-xl sm:text-2xl font-bold rounded-full shadow-lg shadow-indigo-200 hover:bg-indigo-700 transition-all flex items-center justify-center gap-2"
         >
           {currentIndex === words.length - 1 ? t('learning.complete') : t('learning.next')}
           <ChevronRight className="w-6 h-6 sm:w-8 h-8" />
         </button>
+      </div>
+
+      {/* Desktop keyboard shortcut hints */}
+      <div className="hidden sm:flex flex-wrap items-center justify-center gap-4 mt-4 text-xs text-slate-400">
+        <span className="inline-flex items-center gap-1">
+          <kbd className="px-1.5 py-0.5 bg-white border border-slate-200 rounded font-mono text-slate-500">←</kbd>
+          <kbd className="px-1.5 py-0.5 bg-white border border-slate-200 rounded font-mono text-slate-500">→</kbd>
+          <span>{t('learning.shortcuts.nav')}</span>
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <kbd className="px-1.5 py-0.5 bg-white border border-slate-200 rounded font-mono text-slate-500">Space</kbd>
+          <span>{t('learning.shortcuts.pronounce')}</span>
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <kbd className="px-1.5 py-0.5 bg-white border border-slate-200 rounded font-mono text-slate-500">E</kbd>
+          <span>{t('learning.shortcuts.example')}</span>
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <kbd className="px-1.5 py-0.5 bg-white border border-slate-200 rounded font-mono text-slate-500">T</kbd>
+          <span>{t('learning.shortcuts.explain')}</span>
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <kbd className="px-1.5 py-0.5 bg-white border border-slate-200 rounded font-mono text-slate-500">Esc</kbd>
+          <span>{t('learning.shortcuts.stop')}</span>
+        </span>
       </div>
     </div>
   );

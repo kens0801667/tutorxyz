@@ -1,5 +1,6 @@
 import { AppConfig } from '../components/ApiKeySetupScreen';
 import { logApiError } from './logger';
+import { AUTO_MODEL } from './gemini';
 
 export function getConfigFileName(): string {
   return localStorage.getItem('tutorxyz_config_filename') || 'tutorxyz_config.json';
@@ -46,8 +47,9 @@ export async function getConfigFromDrive(accessToken: string): Promise<AppConfig
       calendarName: config.calendarName || 'tutorxyz學習紀錄',
       configFileName: fileName,
       teacherStyle: config.teacherStyle || 'enthusiastic',
-      geminiModel: config.geminiModel || 'gemini-3-flash-preview',
-      geminiLiveModel: config.geminiLiveModel || 'gemini-2.5-flash-native-audio-preview-09-2025'
+      geminiModel: config.geminiModel || AUTO_MODEL,
+      geminiLiveModel: config.geminiLiveModel || AUTO_MODEL,
+      audioEngine: config.audioEngine || 'ai'
     };
   } catch (e) {
     if ((e as Error).message !== 'UNAUTHORIZED') {
@@ -75,9 +77,11 @@ export async function saveConfigToDrive(accessToken: string, config: AppConfig):
     
     const fileContent = JSON.stringify({ 
       geminiApiKey: config.geminiApiKey,
+      calendarName: config.calendarName,
       teacherStyle: config.teacherStyle,
-      geminiModel: config.geminiModel,
-      geminiLiveModel: config.geminiLiveModel
+      geminiModel: config.geminiModel || AUTO_MODEL,
+      geminiLiveModel: config.geminiLiveModel || AUTO_MODEL,
+      audioEngine: config.audioEngine || 'ai'
     });
     
     let fileId = '';

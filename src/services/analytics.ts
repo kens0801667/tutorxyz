@@ -146,7 +146,7 @@ export function collectVisitorBackground(uiLanguage = 'zh-Hant'): VisitorBackgro
     utmCampaign: urlParams.get('utm_campaign') || undefined,
     utmTerm: urlParams.get('utm_term') || undefined,
     utmContent: urlParams.get('utm_content') || undefined,
-    appVersion: (import.meta as any).env?.VITE_APP_VERSION || '1.2.0',
+    appVersion: (import.meta as any).env?.VITE_APP_FULL_VERSION || (import.meta as any).env?.VITE_APP_VERSION || '1.2.0',
   };
 }
 

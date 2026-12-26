@@ -1,0 +1,303 @@
+{
+  "login": {
+    "title": "tutorxyz",
+    "subtitle": "AI Smart Vocabulary Tutor",
+    "description": "Powered by Gemini AI to provide an immersive English vocabulary learning experience. With real-time voice practice, pronunciation guidance, and tailored quizzes, learning vocabulary becomes natural and fun.",
+    "why_google_title": "Why sign in with Google?",
+    "calendar_title": "Google Calendar: Automatic Progress Tracking",
+    "calendar_desc": "We request Calendar access to record each quiz score, mistakes, and study time into a dedicated calendar so parents and learners can clearly track long-term progress.",
+    "drive_title": "Google Drive App Data: Protect Your Private Settings",
+    "drive_desc": "We use Google Drive's private App Data folder to store your Gemini API Key and preferences. Your sensitive key stays in your own cloud storage—tutorxyz servers never store it.",
+    "cta_button": "Start Learning with Google",
+    "agreement": "By signing in, you agree to our Terms of Service and Privacy Policy.",
+    "privacy": "Privacy Policy",
+    "terms": "Terms of Service",
+    "contact": "Contact Support",
+    "copyright": "© 2026 tutorxyz. All rights reserved."
+  },
+  "setup": {
+    "title": "AI Vocabulary Tutor",
+    "subtitle": "A personalized vocabulary lesson tailored for you",
+    "tabs": {
+      "topic": "By Topic",
+      "image": "Photo / Upload",
+      "text": "Manual Input",
+      "history": "History"
+    },
+    "level_label": "Grade, Level, or Textbook Scope",
+    "level_placeholder": "e.g., Grade 7, A2 Elementary, Unit 3...",
+    "topic_label": "Learning Topic",
+    "topic_placeholder": "e.g., School Life & Stationery, Animals, Fruits...",
+    "image_label": "Upload Vocabulary List Photo",
+    "text_label": "Enter Vocabulary List",
+    "text_placeholder": "Enter or paste a word list...\ne.g.\napple\nbanana\ncat",
+    "count_label": "Word Count",
+    "count_max_label": "Max Words to Extract",
+    "start_button": "Start Learning",
+    "loading": {
+      "topic": "Generating vocabulary...",
+      "image": "Recognizing words...",
+      "text": "Processing words..."
+    },
+    "errors": {
+      "camera_denied": "Unable to access camera. Please check camera permissions.",
+      "image_no_words": "No English words could be recognized from the image. Please take or upload a clearer photo.",
+      "text_no_words": "No English words could be found in the text. Please try again.",
+      "quota_exceeded": "Gemini API quota or credit balance exhausted (402 / 429). Please check billing in Google AI Studio or update your API Key in Settings.",
+      "invalid_api_key": "Gemini API Key is invalid or missing. Please check your API Key in Settings.",
+      "failed": "Failed to generate vocabulary. Please try again."
+    },
+    "history_label": "History",
+    "custom_list_label": "Custom Word List",
+    "camera": {
+      "cancel": "Cancel",
+      "capture": "Take Photo",
+      "live": "Camera",
+      "upload": "Upload Photo",
+      "clear": "Clear Image",
+      "selected": "Photo Selected"
+    },
+    "defaults": {
+      "level": "Grade 7 Semester 1",
+      "topic": "School Life & Stationery",
+      "reset_to_default": "Reset to Default",
+      "reset_all": "Reset All to Default"
+    },
+    "units": {
+      "word_count": "{{count}} words",
+      "word_count_max": "Up to {{count}} words",
+      "word_count_only": "{{count}} words"
+    },
+    "history": {
+      "empty": "No history yet.",
+      "empty_hint": "Word lists created via Topic, Photo/Upload, or Manual Input will appear here.",
+      "delete_confirm": "Are you sure you want to delete this word list?",
+      "delete_label": "Delete word list",
+      "edit_label": "Edit word list",
+      "start_test": "Start Lesson",
+      "edit_title": "Edit Word List (one word per line)",
+      "edit_ai_hint": "AI will automatically fill in definitions, parts of speech, and examples when saved.",
+      "save": "Save",
+      "saving": "Saving...",
+      "back": "Back"
+    }
+  },
+  "learning": {
+    "title": "Vocabulary Study",
+    "cancel": "Cancel",
+    "skip": "Skip Study",
+    "pronounce": "Pronounce",
+    "explanation": "Teacher Explanation",
+    "example": "Example",
+    "example_audio": "Listen to Example",
+    "complete": "Finish Study",
+    "next": "Next",
+    "prev": "Previous",
+    "voice_ai": "AI Voice",
+    "voice_ai_hint": "Natural AI voice (preloaded & cached)",
+    "voice_fast": "Instant Voice",
+    "voice_fast_hint": "Browser TTS (0ms latency, free)",
+    "shortcuts": {
+      "nav": "Prev / Next",
+      "pronounce": "Word",
+      "example": "Example",
+      "explain": "Explain",
+      "stop": "Stop"
+    }
+  },
+  "speaking": {
+    "title": "Live Voice Speaking Test",
+    "cancel": "Cancel Test",
+    "connecting": "Connecting to Teacher Gemini...",
+    "finished_title": "Speaking Test Complete!",
+    "score_unit": "pts",
+    "next_button": "Continue to Written Test",
+    "ai_speaking": "Teacher is speaking...",
+    "ai_listening": "Teacher is listening...",
+    "mic_label": "Your Microphone",
+    "mic_wait": "Listen to the teacher first",
+    "mic_active": "Speak directly to respond",
+    "instruction": "Speak directly into your microphone for real-time feedback.\nWords covered: ",
+    "instruction_en_only": "The teacher will say an English word. Repeat it and spell it letter by letter in English (e.g., apple, A-P-P-L-E). The test ends automatically after the last word.",
+    "initial_prompt": "Hi Teacher! I'm ready for the English pronunciation and spelling test. Please say the first English word!",
+    "live_status": "LIVE",
+    "progress_label": "Word Test Progress",
+    "testing_now": "Now",
+    "wrapping_up": "All words completed! Wrapping up your score...",
+    "auto_finished_feedback": "All English pronunciation and spelling words completed!",
+    "manual_finished_feedback": "Speaking test finished.",
+    "finish_early_button": "Finish Speaking & Go to Written Test",
+    "connection_error": "Live voice connection failed or disconnected. Please reconnect or continue to the written test.",
+    "retry_connect": "Reconnect",
+    "helpers": {
+      "repeat": "Repeat Word",
+      "hint": "Give Hint",
+      "skip": "Skip Word",
+      "sent_repeat": "Asked Teacher to repeat the word...",
+      "sent_hint": "Asked Teacher for a spelling hint...",
+      "sent_skip": "Asked Teacher to skip to the next word..."
+    }
+  },
+  "written": {
+    "title": "Written Test",
+    "cancel": "Cancel Test",
+    "loading": "AI is generating your custom quiz...",
+    "load_failed": "Failed to generate written test",
+    "placeholder": "Type your answer...",
+    "submit": "Submit Answer",
+    "next": "Next Question",
+    "view_report": "View Report",
+    "correct": "Correct!",
+    "wrong": "Incorrect",
+    "correct_is": "Correct answer: "
+  },
+  "report": {
+    "title": "Learning Report",
+    "avg_speaking": "Speaking Average",
+    "written_accuracy": "Written Accuracy",
+    "questions_unit": "questions",
+    "table": {
+      "word": "Word",
+      "written": "Written",
+      "speaking": "Speaking",
+      "ai_feedback": "AI Speaking Feedback"
+    },
+    "restart": "Start New Lesson",
+    "practice_mistakes": "Practice Missed / Weak Words ({{count}})",
+    "review_suffix": "(Review)",
+    "calendar_link": "View Learning History in Google Calendar",
+    "calendar_sync": {
+      "saving": "Saving results to Google Calendar...",
+      "success": "Results synced to your Google Calendar!",
+      "needs_reauth": "Your Google sign-in expired, so we kept your report here. Re-authorize to save it to Google Calendar.",
+      "forbidden": "Calendar permission was not granted. Please re-authorize and check the Calendar permission box.",
+      "failed": "Could not sync to Google Calendar. Your report is safe—click below to retry.",
+      "reauth_button": "Re-authorize & Save to Calendar",
+      "retry_button": "Retry Saving to Calendar"
+    }
+  },
+  "app": {
+    "steps": {
+      "setup": "Setup",
+      "learning": "Study",
+      "speaking": "Speaking",
+      "written": "Written",
+      "report": "Report"
+    },
+    "nav": {
+      "settings": "Settings",
+      "logout": "Logout"
+    },
+    "loading": {
+      "checking_config": "Checking settings...",
+      "saving_calendar": "Saving results to Google Calendar...",
+      "loading_screen": "Loading..."
+    },
+    "alerts": {
+      "auth_error": "Authentication error. Please try again.",
+      "login_failed": "Sign-in failed. Please try again.",
+      "drive_auth_confirm": "Google Drive permission is required to save settings. Authorize now?",
+      "save_config_failed": "Failed to save settings. Please try again.",
+      "login_expired": "Session expired. Please sign in again.",
+      "calendar_auth_confirm": "Google Calendar permission is required to save progress. Authorize now?",
+      "calendar_forbidden": "Save failed. Please make sure to check the Google Calendar permission box when signing in.",
+      "save_calendar_success": "Test results saved to your Google Calendar!",
+      "save_calendar_failed": "Failed to save to Google Calendar. Please check permissions."
+    },
+    "footer": {
+      "privacy": "Privacy Policy",
+      "terms": "Terms of Service"
+    },
+    "version": {
+      "new_available": "Update Available"
+    }
+  },
+  "calendar": {
+    "event_title": "Vocab Quiz: {{topic}} - Score: {{score}}",
+    "topic_label": "Topic",
+    "total_words_label": "Total Words",
+    "score_label": "Score",
+    "score_unit": "pts",
+    "duration_label": "Total Study & Test Time",
+    "duration_min": "min",
+    "duration_sec": "sec",
+    "mistakes_label": "Words to Review",
+    "no_mistakes": "Perfect score! Great job!"
+  },
+  "settings": {
+    "title": "Settings",
+    "subtitle": "Configure your Gemini API Key and preferences.",
+    "description": "Your settings are securely stored in your personal Google Drive App Data folder.",
+    "api_key_title": "Gemini API Key",
+    "api_key_placeholder": "Enter key starting with AIzaSy...",
+    "cost_alert": {
+      "title": "Usage & Cost Notice",
+      "content": "Using the Gemini API may incur charges depending on your usage and Google Cloud billing settings. Keep your API key safe."
+    },
+    "no_key": "Don't have a key?",
+    "get_key": "Get one at Google AI Studio",
+    "calendar_title": "Google Calendar Name",
+    "calendar_desc": "Test results will be automatically logged to this calendar:",
+    "calendar_placeholder": "e.g., tutorxyz Learning Log",
+    "calendar_default_name": "tutorxyz Learning Log",
+    "reset_to_default": "Reset to Default",
+    "config_file_title": "Config File Name",
+    "config_file_desc": "File name stored in Google Drive:",
+    "style_title": "Teacher Style",
+    "styles": {
+      "enthusiastic": {
+        "name": "Enthusiastic Motivator",
+        "desc": "Kore (Bright & Energetic)",
+        "icon": "🌟"
+      },
+      "strict": {
+        "name": "Strict Academic",
+        "desc": "Fenrir (Steady & Precise)",
+        "icon": "🧐"
+      },
+      "socratic": {
+        "name": "Socratic Guide",
+        "desc": "Charon (Warm & Thoughtful)",
+        "icon": "🤔"
+      },
+      "humorous": {
+        "name": "Humorous Friend",
+        "desc": "Puck (Playful & Relaxed)",
+        "icon": "😂"
+      }
+    },
+    "save": "Save & Continue",
+    "saving": "Saving settings...",
+    "cancel": "Cancel",
+    "model_config": {
+      "title": "Gemini Model Settings",
+      "standard_label": "Standard Model (Text / Image)",
+      "live_label": "Live Speaking Model (Gemini Live)",
+      "volume_label": "Voice Volume",
+      "volume_adjust_hint": "Adjust Voice Level Intensity",
+      "auto_option": "Auto-select Best Model (Recommended)",
+      "auto_summary_title": "Active Resolved Models",
+      "flashcard_voice_label": "Flashcard Voice Engine"
+    }
+  },
+  "mic_check": {
+    "title": "Microphone Check",
+    "preparing_content": "Preparing lesson content...",
+    "success": "Microphone Ready!",
+    "preparing_teacher": "AI Teacher is preparing your custom vocabulary lesson...",
+    "sound_detected_desc": "Great! We detected your voice. Starting shortly...",
+    "instruction": "Say a few words into your microphone to make sure audio input works.",
+    "error_permissions_title": "Microphone Permission Needed",
+    "error_generic": "Unable to access microphone",
+    "error_denied": "Microphone access was denied. Click the lock icon next to the address bar and set Microphone to Allow.",
+    "error_not_found": "No microphone found. Please make sure your microphone is connected.",
+    "error_occupied": "Microphone is being used by another app. Close other audio apps and try again.",
+    "error_dev_tip": "Tip: If testing on localhost, please use a modern browser like Chrome or Edge.",
+    "retry": "Retry Microphone",
+    "select_device": "Select Input Device",
+    "waiting_sound": "Waiting for audio input...",
+    "start_practice": "Start Practice",
+    "skip": "Skip Check & Start",
+    "skip_note": "If you cannot speak right now, you can skip the microphone check."
+  }
+}

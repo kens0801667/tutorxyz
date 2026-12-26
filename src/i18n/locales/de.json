@@ -91,7 +91,18 @@
     "example": "Beispiel",
     "complete": "Abgeschlossen",
     "next": "Weiter",
-    "prev": "Zurück"
+    "prev": "Zurück",
+    "voice_ai": "KI-Stimme",
+    "voice_ai_hint": "Natürliche KI-Stimme (Vorladen & Cache)",
+    "voice_fast": "Schnell",
+    "voice_fast_hint": "Sofortige Browser-Sprache (keine Verzögerung)",
+    "shortcuts": {
+      "nav": "Zurück / Weiter",
+      "pronounce": "Wort",
+      "example": "Beispiel",
+      "explain": "Erklären",
+      "stop": "Stopp"
+    }
   },
   "speaking": {
     "title": "Echtzeit-Sprachtest",
@@ -106,8 +117,25 @@
     "mic_wait": "Warte auf den Lehrer",
     "mic_active": "Jetzt sprechen",
     "instruction": "Sprich direkt ins Mikrofon. Der Lehrer antwortet in Echtzeit.\nInhalt:",
-    "initial_prompt": "Hallo Lehrer, ich bin bereit. Bitte starten!",
-    "live_status": "Live"
+    "initial_prompt": "Hallo! Ich bin bereit für den englischen Aussprache- und Buchstabiertest. Bitte nenne das erste englische Wort!",
+    "live_status": "Live",
+    "instruction_en_only": "Der Lehrer spricht ein englisches Wort vor. Sprich es nach und buchstabiere es auf Englisch (z. B. apple, A-P-P-L-E). Nach dem letzten Wort endet der Test automatisch.",
+    "progress_label": "Testfortschritt",
+    "testing_now": "Aktiv",
+    "wrapping_up": "Alle Wörter abgeschlossen, Ergebnis wird erstellt...",
+    "auto_finished_feedback": "Alle englischen Wörter und Buchstabieraufgaben sind abgeschlossen!",
+    "manual_finished_feedback": "Mündlicher Test beendet.",
+    "finish_early_button": "Abschließen & zum schriftlichen Test",
+    "connection_error": "Live-Sprachverbindung unterbrochen. Bitte erneut verbinden oder zum schriftlichen Test wechseln.",
+    "retry_connect": "Erneut verbinden",
+    "helpers": {
+      "repeat": "Wiederholen",
+      "hint": "Hinweis",
+      "skip": "Überspringen",
+      "sent_repeat": "Lehrer wurde gebeten, das Wort zu wiederholen...",
+      "sent_hint": "Lehrer wurde um einen Hinweis gebeten...",
+      "sent_skip": "Weiter zum nächsten Wort angefordert..."
+    }
   },
   "written": {
     "title": "Schriftlicher Test",
@@ -134,7 +162,18 @@
       "ai_feedback": "KI-Feedback"
     },
     "restart": "Neue Lektion",
-    "calendar_link": "Im Google Kalender ansehen"
+    "calendar_link": "Im Google Kalender ansehen",
+    "practice_mistakes": "Fehlerhafte / schwache Wörter üben ({{count}})",
+    "review_suffix": "(Wiederholung)",
+    "calendar_sync": {
+      "saving": "Ergebnisse werden in Google Kalender gespeichert...",
+      "success": "Ergebnisse in Google Kalender gespeichert!",
+      "needs_reauth": "Deine Google-Sitzung ist abgelaufen, dein Bericht bleibt aber erhalten. Bitte neu autorisieren, um ihn zu speichern.",
+      "forbidden": "Kalender-Berechtigung fehlt. Bitte neu autorisieren und Kalender-Zugriff erlauben.",
+      "failed": "Synchronisierung mit Google Kalender fehlgeschlagen. Unten erneut versuchen.",
+      "reauth_button": "Neu autorisieren & speichern",
+      "retry_button": "Erneut speichern"
+    }
   },
   "app": {
     "steps": {
@@ -150,7 +189,8 @@
     },
     "loading": {
       "checking_config": "Prüfe Einstellungen...",
-      "saving_calendar": "Speichere in Kalender..."
+      "saving_calendar": "Speichere in Kalender...",
+      "loading_screen": "Wird geladen..."
     },
     "alerts": {
       "auth_error": "Authentifizierungsfehler.",
@@ -166,6 +206,9 @@
     "footer": {
       "privacy": "Datenschutz",
       "terms": "Bedingungen"
+    },
+    "version": {
+      "new_available": "Neue Version verfügbar"
     }
   },
   "calendar": {
@@ -230,7 +273,10 @@
       "standard_label": "Hilfsmodell (Text/Bilder)",
       "live_label": "Konversationsmodell (Gemini Live)",
       "volume_label": "Sprachlautstärke",
-      "volume_adjust_hint": "Adjust Voice Level Intensity (Intensität anpassen)"
+      "volume_adjust_hint": "Adjust Voice Level Intensity (Intensität anpassen)",
+      "auto_option": "Bestes Modell automatisch wählen (Empfohlen)",
+      "auto_summary_title": "Aktuell aktive Modelle",
+      "flashcard_voice_label": "Lernkarten-Sprachmodul"
     }
   },
   "mic_check": {

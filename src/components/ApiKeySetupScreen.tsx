@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { Key, ExternalLink, Loader2, CheckCircle2, AlertTriangle, Calendar, FileJson, Mic2, X, Volume2, Settings } from 'lucide-react';
+import { Key, ExternalLink, Loader2, CheckCircle2, AlertTriangle, Calendar, FileJson, Mic2, X, Volume2, Settings, Sparkles, Zap } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { TeacherStyle } from '../types';
-import { listAvailableModels } from '../services/gemini';
+import { AUTO_MODEL, listAvailableModels, ModelListResult } from '../services/gemini';
+import { AudioEngineMode } from './LearningScreen';
+import { VersionBadge } from './VersionBadge';
 
 export interface AppConfig {
   geminiApiKey: string;
@@ -12,6 +14,7 @@ export interface AppConfig {
   geminiModel?: string;
   geminiLiveModel?: string;
   volume?: number;
+  audioEngine?: AudioEngineMode;
 }
 
 interface Props {
@@ -26,31 +29,38 @@ export function ApiKeySetupScreen({ onSave, onCancel, initialConfig }: Props) {
   const [calendarName, setCalendarName] = useState(initialConfig?.calendarName || '');
   const [configFileName, setConfigFileName] = useState(initialConfig?.configFileName || 'tutorxyz_config.json');
   const [teacherStyle, setTeacherStyle] = useState<TeacherStyle>(initialConfig?.teacherStyle || 'enthusiastic');
-  
-  const [geminiModel, setGeminiModel] = useState(initialConfig?.geminiModel || 'gemini-3-flash-preview');
-  const [geminiLiveModel, setGeminiLiveModel] = useState(initialConfig?.geminiLiveModel || 'gemini-2.5-flash-native-audio-preview-09-2025');
+
+  const [geminiModel, setGeminiModel] = useState(initialConfig?.geminiModel || AUTO_MODEL);
+  const [geminiLiveModel, setGeminiLiveModel] = useState(initialConfig?.geminiLiveModel || AUTO_MODEL);
+  const [audioEngine, setAudioEngine] = useState<AudioEngineMode>(initialConfig?.audioEngine || 'ai');
   const [volume, setVolume] = useState(initialConfig?.volume ?? 100);
-  
-  const [availableModels, setAvailableModels] = useState<string[]>([]);
-  const [availableLiveModels, setAvailableLiveModels] = useState<string[]>([]);
+
+  const [modelResult, setModelResult] = useState<ModelListResult | null>(null);
   const [isLoadingModels, setIsLoadingModels] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
+    let active = true;
     const fetchModels = async () => {
-      if (apiKey.length > 20) {
+      if (apiKey.trim().length > 20) {
         setIsLoadingModels(true);
         try {
-          const models = await listAvailableModels(apiKey);
-          setAvailableModels(models.standard);
-          setAvailableLiveModels(models.live);
+          const models = await listAvailableModels(apiKey.trim());
+          if (active) {
+            setModelResult(models);
+          }
         } catch (error) {
-          console.error("Error fetching models:", error);
+          console.error('Error fetching models:', error);
         }
-        setIsLoadingModels(false);
+        if (active) {
+          setIsLoadingModels(false);
+        }
       }
     };
     fetchModels();
+    return () => {
+      active = false;
+    };
   }, [apiKey]);
 
   useEffect(() => {
@@ -73,16 +83,21 @@ export function ApiKeySetupScreen({ onSave, onCancel, initialConfig }: Props) {
       teacherStyle,
       geminiModel,
       geminiLiveModel,
-      volume
+      audioEngine,
+      volume,
     });
     setIsSaving(false);
   };
+
+  const availableModels = modelResult?.standard || [];
+  const availableLiveModels = modelResult?.live || [];
+  const recommended = modelResult?.recommended;
 
   return (
     <div className="flex flex-col items-center justify-center h-full max-w-2xl mx-auto p-4 sm:p-8">
       <div className="bg-white rounded-3xl shadow-xl p-6 sm:p-10 w-full space-y-8 relative">
         {onCancel && (
-          <button 
+          <button
             type="button"
             onClick={onCancel}
             className="absolute top-6 right-6 p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full transition-all"
@@ -103,7 +118,7 @@ export function ApiKeySetupScreen({ onSave, onCancel, initialConfig }: Props) {
           </p>
         </div>
 
-        <form 
+        <form
           onSubmit={(e) => {
             e.preventDefault();
             handleSave();
@@ -132,9 +147,9 @@ export function ApiKeySetupScreen({ onSave, onCancel, initialConfig }: Props) {
               </div>
               <p className="text-slate-600 text-sm">
                 {t('settings.no_key')}
-                <a 
-                  href="https://aistudio.google.com/app/apikey" 
-                  target="_blank" 
+                <a
+                  href="https://aistudio.google.com/app/apikey"
+                  target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 text-indigo-600 hover:text-indigo-700 font-medium ml-1"
                 >
@@ -159,11 +174,17 @@ export function ApiKeySetupScreen({ onSave, onCancel, initialConfig }: Props) {
                     disabled={isLoadingModels}
                     className="w-full px-4 py-3 rounded-xl border-2 border-slate-200 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/20 transition-all outline-none appearance-none bg-white disabled:bg-slate-100"
                   >
-                    {availableModels.length > 0 ? (
-                      availableModels.map(m => (
-                        <option key={m} value={m}>{m}</option>
-                      ))
-                    ) : (
+                    <option value={AUTO_MODEL}>
+                      ✨ {t('settings.model_config.auto_option')}
+                      {recommended?.standard ? ` (${recommended.standard})` : ''}
+                    </option>
+                    {availableModels.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                        {recommended?.standard === m ? ` ★` : ''}
+                      </option>
+                    ))}
+                    {geminiModel !== AUTO_MODEL && !availableModels.includes(geminiModel) && (
                       <option value={geminiModel}>{geminiModel}</option>
                     )}
                   </select>
@@ -183,14 +204,72 @@ export function ApiKeySetupScreen({ onSave, onCancel, initialConfig }: Props) {
                   disabled={isLoadingModels}
                   className="w-full px-4 py-3 rounded-xl border-2 border-slate-200 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/20 transition-all outline-none appearance-none bg-white disabled:bg-slate-100"
                 >
-                  {availableLiveModels.length > 0 ? (
-                    availableLiveModels.map(m => (
-                      <option key={m} value={m}>{m}</option>
-                    ))
-                  ) : (
+                  <option value={AUTO_MODEL}>
+                    ✨ {t('settings.model_config.auto_option')}
+                    {recommended?.live ? ` (${recommended.live})` : ''}
+                  </option>
+                  {availableLiveModels.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                      {recommended?.live === m ? ` ★` : ''}
+                    </option>
+                  ))}
+                  {geminiLiveModel !== AUTO_MODEL && !availableLiveModels.includes(geminiLiveModel) && (
                     <option value={geminiLiveModel}>{geminiLiveModel}</option>
                   )}
                 </select>
+              </div>
+
+              {recommended && (
+                <div className="text-xs text-indigo-700 bg-indigo-50/80 border border-indigo-100 rounded-xl px-3.5 py-2.5 space-y-1">
+                  <p className="font-bold flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    {t('settings.model_config.auto_summary_title')}
+                  </p>
+                  <p className="font-mono text-[11px] text-indigo-600/90">
+                    Standard: {geminiModel === AUTO_MODEL ? recommended.standard : geminiModel} · Live:{' '}
+                    {geminiLiveModel === AUTO_MODEL ? recommended.live : geminiLiveModel} · TTS: {recommended.tts}
+                  </p>
+                </div>
+              )}
+
+              {/* Flashcard audio engine preference */}
+              <div className="pt-2 space-y-2">
+                <label className="text-sm font-medium text-slate-600">
+                  {t('settings.model_config.flashcard_voice_label')}
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setAudioEngine('ai')}
+                    className={`p-3 rounded-xl border-2 text-left transition-all ${
+                      audioEngine === 'ai'
+                        ? 'border-indigo-500 bg-indigo-50'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="font-bold text-sm text-slate-800 flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4 text-indigo-600" />
+                      {t('learning.voice_ai')}
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1">{t('learning.voice_ai_hint')}</p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAudioEngine('browser')}
+                    className={`p-3 rounded-xl border-2 text-left transition-all ${
+                      audioEngine === 'browser'
+                        ? 'border-emerald-500 bg-emerald-50'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="font-bold text-sm text-slate-800 flex items-center gap-1.5">
+                      <Zap className="w-4 h-4 text-emerald-600" />
+                      {t('learning.voice_fast')}
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1">{t('learning.voice_fast_hint')}</p>
+                  </button>
+                </div>
               </div>
 
               <div className="pt-4 border-t border-slate-200/60">
@@ -204,7 +283,7 @@ export function ApiKeySetupScreen({ onSave, onCancel, initialConfig }: Props) {
                     <span className="text-sm font-black text-indigo-600 border-b-2 border-indigo-200 px-1">{volume}%</span>
                   </div>
                 </div>
-                
+
                 <div className="relative group pt-1">
                   <div className="flex items-end gap-1 h-12 mb-2 px-1">
                     {Array.from({ length: 25 }).map((_, i) => {
@@ -215,8 +294,8 @@ export function ApiKeySetupScreen({ onSave, onCancel, initialConfig }: Props) {
                           key={i}
                           onClick={() => setVolume(Math.round(threshold))}
                           className={`flex-1 rounded-full transition-all duration-300 cursor-pointer ${
-                            isActive 
-                              ? 'bg-gradient-to-t from-indigo-600 to-indigo-400 shadow-[0_0_8px_rgba(99,102,241,0.4)]' 
+                            isActive
+                              ? 'bg-gradient-to-t from-indigo-600 to-indigo-400 shadow-[0_0_8px_rgba(99,102,241,0.4)]'
                               : 'bg-slate-200 hover:bg-slate-300'
                           }`}
                           style={{ height: `${20 + (i / 24) * 80}%` }}
@@ -295,8 +374,8 @@ export function ApiKeySetupScreen({ onSave, onCancel, initialConfig }: Props) {
                   type="button"
                   onClick={() => setTeacherStyle(style)}
                   className={`p-4 rounded-xl border-2 text-left transition-all ${
-                    teacherStyle === style 
-                      ? 'border-indigo-500 bg-indigo-50 ring-4 ring-indigo-500/10' 
+                    teacherStyle === style
+                      ? 'border-indigo-500 bg-indigo-50 ring-4 ring-indigo-500/10'
                       : 'border-slate-200 bg-white hover:border-slate-300'
                   }`}
                 >
@@ -342,6 +421,10 @@ export function ApiKeySetupScreen({ onSave, onCancel, initialConfig }: Props) {
             </button>
           </div>
         </form>
+
+        <div className="pt-2 border-t border-slate-100 flex justify-center">
+          <VersionBadge showBuildTime />
+        </div>
       </div>
     </div>
   );
