@@ -19,6 +19,9 @@ import { useTranslation } from 'react-i18next';
 import { Word, TestResult, TeacherStyle } from '../types';
 import { startLiveSpeakingSession, LiveWordResult } from '../services/gemini';
 import { trackSpeakingResult } from '../services/analytics';
+import { MIC_DEVICE_STORAGE_KEY } from './MicCheckScreen';
+
+const LIVE_WAVE_MULTIPLIERS = [0.35, 0.6, 0.9, 1.0, 0.85, 0.55, 0.35];
 
 interface Props {
   words: Word[];
@@ -41,6 +44,11 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
   const [wordResults, setWordResults] = useState<Record<string, LiveWordResult>>({});
   const [helperNotice, setHelperNotice] = useState<string | null>(null);
   const [isSendingHelper, setIsSendingHelper] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string>(
+    () => localStorage.getItem(MIC_DEVICE_STORAGE_KEY) || ''
+  );
 
   // DEV-only 16kHz PCM audio simulator & live transcript inspector
   const [isSimulatingVoice, setIsSimulatingVoice] = useState(false);
@@ -52,6 +60,7 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
   const helperTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
+  const mediaSourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const workletNodeRef = useRef<AudioWorkletNode | null>(null);
   const isSimulatingAudioRef = useRef<boolean>(false);
   const mutePhysicalMicRef = useRef<boolean>(false);
@@ -78,6 +87,14 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
   }, [volume]);
 
   const stopMicAndSession = useCallback((closeSessionImmediately = false) => {
+    if (mediaSourceNodeRef.current) {
+      try {
+        mediaSourceNodeRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      mediaSourceNodeRef.current = null;
+    }
     if (mediaStreamRef.current) {
       mediaStreamRef.current.getTracks().forEach((track) => track.stop());
       mediaStreamRef.current = null;
@@ -194,6 +211,9 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
     const playAudioChunk = (base64Audio: string) => {
       const audioCtx = audioContextRef.current;
       if (!audioCtx || audioCtx.state === 'closed') return;
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
 
       setIsSpeaking(true);
 
@@ -239,17 +259,51 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
 
     const initLiveSession = async () => {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const savedDeviceId = localStorage.getItem(MIC_DEVICE_STORAGE_KEY) || '';
+        const baseAudioConstraints: MediaTrackConstraints = {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
+        };
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: savedDeviceId
+              ? { ...baseAudioConstraints, deviceId: { ideal: savedDeviceId } }
+              : baseAudioConstraints,
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        }
         if (!isActive) {
           stream.getTracks().forEach((track) => track.stop());
           return;
         }
         mediaStreamRef.current = stream;
 
-        audioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)({
-          sampleRate: 16000,
-        });
-        const audioCtx = audioContextRef.current;
+        const activeDeviceId = stream.getTracks()[0]?.getSettings().deviceId || savedDeviceId;
+        if (activeDeviceId) {
+          setSelectedDeviceId(activeDeviceId);
+          localStorage.setItem(MIC_DEVICE_STORAGE_KEY, activeDeviceId);
+        }
+        navigator.mediaDevices
+          .enumerateDevices()
+          .then((allDevices) => {
+            if (!isActive) return;
+            setDevices(allDevices.filter((d) => d.kind === 'audioinput'));
+          })
+          .catch(() => {});
+
+        let audioCtx: AudioContext;
+        try {
+          audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)({
+            sampleRate: 16000,
+          });
+        } catch {
+          audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+        }
+        audioContextRef.current = audioCtx;
 
         const mainGainNode = audioCtx.createGain();
         mainGainNode.gain.value = volume / 100;
@@ -260,17 +314,56 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
           await audioCtx.resume();
         }
 
+        // Resample to 16kHz PCM16 and chunk into 100ms (1600-sample) frames (~10 msgs/sec)
+        // while reporting real RMS mic volume for visual feedback.
         const workletCode = `
           class PCMProcessor extends AudioWorkletProcessor {
+            constructor() {
+              super();
+              this.targetRate = 16000;
+              this.chunkSize = 1600;
+              this.buffer = new Int16Array(this.chunkSize);
+              this.bufferOffset = 0;
+              this.resampleRatio = sampleRate / this.targetRate;
+              this.resamplePos = 0;
+              this.sumSquares = 0;
+            }
+
+            pushSample(sample) {
+              const clamped = Math.max(-1, Math.min(1, sample));
+              this.sumSquares += clamped * clamped;
+              this.buffer[this.bufferOffset++] = clamped < 0 ? clamped * 32768 : clamped * 32767;
+              if (this.bufferOffset >= this.chunkSize) {
+                const rms = Math.sqrt(this.sumSquares / this.chunkSize);
+                const out = this.buffer;
+                this.buffer = new Int16Array(this.chunkSize);
+                this.bufferOffset = 0;
+                this.sumSquares = 0;
+                this.port.postMessage({ pcm: out.buffer, rms }, [out.buffer]);
+              }
+            }
+
             process(inputs) {
               const input = inputs[0];
-              if (input && input.length > 0) {
-                const channelData = input[0];
-                const pcm16 = new Int16Array(channelData.length);
+              if (!input || input.length === 0) return true;
+              const channelData = input[0];
+              if (!channelData || channelData.length === 0) return true;
+
+              if (Math.abs(this.resampleRatio - 1) < 0.001) {
                 for (let i = 0; i < channelData.length; i++) {
-                  pcm16[i] = Math.max(-1, Math.min(1, channelData[i])) * 32767;
+                  this.pushSample(channelData[i]);
                 }
-                this.port.postMessage(pcm16.buffer, [pcm16.buffer]);
+              } else {
+                const len = channelData.length;
+                while (this.resamplePos < len) {
+                  const idx = Math.floor(this.resamplePos);
+                  const frac = this.resamplePos - idx;
+                  const s0 = channelData[idx];
+                  const s1 = idx + 1 < len ? channelData[idx + 1] : s0;
+                  this.pushSample(s0 + (s1 - s0) * frac);
+                  this.resamplePos += this.resampleRatio;
+                }
+                this.resamplePos -= len;
               }
               return true;
             }
@@ -283,6 +376,7 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
         URL.revokeObjectURL(url);
 
         const source = audioCtx.createMediaStreamSource(stream);
+        mediaSourceNodeRef.current = source;
         const workletNode = new AudioWorkletNode(audioCtx, 'pcm-processor');
         workletNodeRef.current = workletNode;
 
@@ -383,21 +477,28 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
         });
 
         workletNode.port.onmessage = (e) => {
-          if (!isActive || isFinishedRef.current || isSimulatingAudioRef.current || mutePhysicalMicRef.current) return;
-          const pcm16 = new Int16Array(e.data);
+          if (!isActive || isFinishedRef.current) return;
+          const payload = e.data as { pcm: ArrayBuffer; rms: number };
+          const nextLevel = Math.min(100, Math.round(Math.sqrt(payload.rms || 0) * 180));
+          setMicLevel(nextLevel);
+
+          if (isSimulatingAudioRef.current || mutePhysicalMicRef.current) return;
+          const activeSession = sessionRef.current;
+          if (!activeSession) return;
+
+          const bytes = new Uint8Array(payload.pcm);
           let binary = '';
-          const bytes = new Uint8Array(pcm16.buffer);
-          const len = bytes.byteLength;
-          for (let i = 0; i < len; i++) {
+          for (let i = 0; i < bytes.byteLength; i++) {
             binary += String.fromCharCode(bytes[i]);
           }
           const base64 = window.btoa(binary);
-          sessionPromise
-            .then((session) => {
-              if (!isActive || isFinishedRef.current) return;
-              session.sendRealtimeInput({ media: { data: base64, mimeType: 'audio/pcm;rate=16000' } });
-            })
-            .catch(() => {});
+          try {
+            activeSession.sendRealtimeInput({
+              audio: { data: base64, mimeType: 'audio/pcm;rate=16000' },
+            });
+          } catch {
+            // ignore transient closed-socket send
+          }
         };
 
         source.connect(workletNode);
@@ -419,10 +520,7 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
           teacherStyle,
         });
 
-        session.sendClientContent({
-          turns: [{ role: 'user', parts: [{ text: t('speaking.initial_prompt') }] }],
-          turnComplete: true,
-        });
+        session.sendRealtimeInput({ text: t('speaking.initial_prompt') });
       } catch (error) {
         console.error('Failed to initialize live session:', error);
         if (isActive) {
@@ -505,10 +603,7 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
     try {
       setIsSendingHelper(true);
       setHelperNotice(t(noticeKey));
-      session.sendClientContent({
-        turns: [{ role: 'user', parts: [{ text: promptText }] }],
-        turnComplete: true,
-      });
+      session.sendRealtimeInput({ text: promptText });
 
       if (helperTimerRef.current) clearTimeout(helperTimerRef.current);
       helperTimerRef.current = setTimeout(() => {
@@ -519,6 +614,46 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
       console.error('Failed to send helper prompt:', err);
       setIsSendingHelper(false);
       setHelperNotice(null);
+    }
+  };
+
+  const handleMicDeviceChange = async (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const newDeviceId = e.target.value;
+    setSelectedDeviceId(newDeviceId);
+    if (newDeviceId) {
+      localStorage.setItem(MIC_DEVICE_STORAGE_KEY, newDeviceId);
+    }
+
+    const audioCtx = audioContextRef.current;
+    const workletNode = workletNodeRef.current;
+    if (!audioCtx || !workletNode || audioCtx.state === 'closed') return;
+
+    try {
+      const nextStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          deviceId: newDeviceId ? { exact: newDeviceId } : undefined,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
+        },
+      });
+      if (mediaSourceNodeRef.current) {
+        try {
+          mediaSourceNodeRef.current.disconnect();
+        } catch {
+          // ignore
+        }
+      }
+      if (mediaStreamRef.current) {
+        mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      }
+      mediaStreamRef.current = nextStream;
+      const nextSource = audioCtx.createMediaStreamSource(nextStream);
+      mediaSourceNodeRef.current = nextSource;
+      nextSource.connect(workletNode);
+    } catch (err) {
+      console.error('Failed to switch microphone device during live session:', err);
     }
   };
 
@@ -551,7 +686,7 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
           binary += String.fromCharCode(bytes[i]);
         }
         session.sendRealtimeInput({
-          media: { data: window.btoa(binary), mimeType: 'audio/pcm;rate=16000' },
+          audio: { data: window.btoa(binary), mimeType: 'audio/pcm;rate=16000' },
         });
       };
 
@@ -807,16 +942,26 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
                 />
               </div>
 
-              {/* Animated Waveform */}
-              <div className="flex gap-1.5 h-6 items-center" aria-hidden="true">
-                {[1, 2, 3, 4, 5, 6, 7].map((i) => (
-                  <motion.div
-                    key={i}
-                    animate={{ height: ['25%', '100%', '25%'] }}
-                    transition={{ repeat: Infinity, duration: 0.45 + (i % 4) * 0.12 }}
-                    className={`w-1.5 rounded-full ${isSpeaking ? 'bg-[#4F46E5]' : 'bg-[#006E4C]'}`}
-                  />
-                ))}
+              {/* Waveform: animated when Teacher speaks, live real-time mic meter when Student speaks */}
+              <div className="flex gap-1.5 h-7 items-center" aria-hidden="true">
+                {LIVE_WAVE_MULTIPLIERS.map((mult, idx) =>
+                  isSpeaking ? (
+                    <motion.div
+                      key={idx}
+                      animate={{ height: ['25%', '100%', '25%'] }}
+                      transition={{ repeat: Infinity, duration: 0.45 + (idx % 4) * 0.12 }}
+                      className="w-1.5 rounded-full bg-[#4F46E5]"
+                    />
+                  ) : (
+                    <div
+                      key={idx}
+                      className="w-1.5 rounded-full bg-[#006E4C] transition-all duration-75"
+                      style={{
+                        height: `${Math.max(20, Math.min(100, (micLevel > 5 ? micLevel : 14) * mult + 12))}%`,
+                      }}
+                    />
+                  )
+                )}
               </div>
 
               <h3
@@ -885,12 +1030,31 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
               )}
             </div>
 
-            {/* Bottom Escape Hatch */}
-            <div className="w-full flex justify-end pt-1">
+            {/* Compact Mic Input Selector + Bottom Escape Hatch */}
+            <div className="w-full flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 pt-1">
+              {devices.length > 0 ? (
+                <div className="flex items-center gap-2 min-w-0 flex-1 max-w-xs">
+                  <Mic className="w-4 h-4 text-[#006E4C] shrink-0" />
+                  <select
+                    value={selectedDeviceId}
+                    onChange={handleMicDeviceChange}
+                    aria-label={t('mic_check.select_device')}
+                    className="w-full min-w-0 px-2.5 py-1.5 bg-[#FCF8FF] border border-[#D8D4EB] rounded-xl text-[#1B1B24] text-xs font-medium outline-none focus:border-[#4F46E5] truncate cursor-pointer"
+                  >
+                    {devices.map((device) => (
+                      <option key={device.deviceId} value={device.deviceId}>
+                        {device.label || `Microphone ${device.deviceId.slice(0, 5)}...`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <div />
+              )}
               <button
                 type="button"
                 onClick={handleManualFinish}
-                className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl font-bold text-xs sm:text-sm transition-colors cursor-pointer ${
+                className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl font-bold text-xs sm:text-sm transition-colors cursor-pointer shrink-0 ${
                   allWordsDone || completedCount >= words.length
                     ? 'btn-tactile-emerald'
                     : 'text-[#464555] hover:text-[#3525CD] hover:bg-[#F5F2FF]'

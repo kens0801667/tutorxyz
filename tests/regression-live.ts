@@ -104,7 +104,7 @@ async function streamPcmFixture(session: any, fixtureName: string) {
   for (let offset = 0; offset < raw.byteLength; offset += chunkBytes) {
     const slice = raw.subarray(offset, Math.min(offset + chunkBytes, raw.byteLength));
     session.sendRealtimeInput({
-      media: { data: slice.toString('base64'), mimeType: 'audio/pcm;rate=16000' },
+      audio: { data: slice.toString('base64'), mimeType: 'audio/pcm;rate=16000' },
     });
     await sleep(60);
   }
@@ -113,7 +113,7 @@ async function streamPcmFixture(session: any, fixtureName: string) {
   const silence = Buffer.alloc(chunkBytes);
   for (let i = 0; i < 5; i++) {
     session.sendRealtimeInput({
-      media: { data: silence.toString('base64'), mimeType: 'audio/pcm;rate=16000' },
+      audio: { data: silence.toString('base64'), mimeType: 'audio/pcm;rate=16000' },
     });
     await sleep(50);
   }
@@ -234,10 +234,7 @@ async function runLanguageRegression(lang: string, style: TeacherStyle, skipWrit
 
     // Trigger opening cue
     const t0 = turnCounter;
-    session.sendClientContent({
-      turns: [{ role: 'user', parts: [{ text: loadLocaleInitialPrompt(lang) }] }],
-      turnComplete: true,
-    });
+    session.sendRealtimeInput({ text: loadLocaleInitialPrompt(lang) });
     const openingText = await waitForNextTurn(t0, 18000);
 
     const langCheck = matchesExpectedScript(lang, openingText);

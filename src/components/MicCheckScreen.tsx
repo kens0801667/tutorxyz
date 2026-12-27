@@ -3,6 +3,8 @@ import { Mic, Activity, CheckCircle2, ArrowRight, SkipForward, AlertCircle, Load
 import { useTranslation } from 'react-i18next';
 import { trackMicCheck } from '../services/analytics';
 
+export const MIC_DEVICE_STORAGE_KEY = 'tutorxyz_mic_device_id';
+
 interface Props {
   onComplete: () => void;
   onSkip: () => void;
@@ -19,7 +21,9 @@ export function MicCheckScreen({ onComplete, onSkip, onCancel, isReady = true }:
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const [isInitializing, setIsInitializing] = useState(true);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
-  const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string>(
+    () => localStorage.getItem(MIC_DEVICE_STORAGE_KEY) || ''
+  );
 
   const micStreamRef = useRef<MediaStream | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -31,7 +35,8 @@ export function MicCheckScreen({ onComplete, onSkip, onCancel, isReady = true }:
 
   useEffect(() => {
     isMountedRef.current = true;
-    startMic();
+    const savedDeviceId = localStorage.getItem(MIC_DEVICE_STORAGE_KEY) || undefined;
+    startMic(savedDeviceId);
     return () => {
       isMountedRef.current = false;
       stopMic();
@@ -55,15 +60,27 @@ export function MicCheckScreen({ onComplete, onSkip, onCancel, isReady = true }:
   const startMic = async (deviceId?: string) => {
     stopMic();
     try {
-      const constraints = {
-        audio: deviceId ? { deviceId: { exact: deviceId } } : true,
-      };
-      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      let stream: MediaStream;
+      try {
+        const constraints: MediaStreamConstraints = {
+          audio: deviceId ? { deviceId: { ideal: deviceId } } : true,
+        };
+        stream = await navigator.mediaDevices.getUserMedia(constraints);
+      } catch {
+        // Fallback to OS default microphone if the saved device is no longer available
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
       if (!isMountedRef.current) {
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
       micStreamRef.current = stream;
+
+      const activeDeviceId = stream.getTracks()[0]?.getSettings().deviceId || deviceId || '';
+      if (activeDeviceId) {
+        setSelectedDeviceId(activeDeviceId);
+        localStorage.setItem(MIC_DEVICE_STORAGE_KEY, activeDeviceId);
+      }
 
       let audioCtx: AudioContext;
       try {
@@ -88,8 +105,10 @@ export function MicCheckScreen({ onComplete, onSkip, onCancel, isReady = true }:
         navigator.mediaDevices.enumerateDevices().then((allDevices) => {
           const audioInputs = allDevices.filter((d) => d.kind === 'audioinput');
           setDevices(audioInputs);
-          if (!deviceId) {
-            setSelectedDeviceId(stream.getTracks()[0].getSettings().deviceId || '');
+          const resolvedId = stream.getTracks()[0]?.getSettings().deviceId || '';
+          if (resolvedId) {
+            setSelectedDeviceId(resolvedId);
+            localStorage.setItem(MIC_DEVICE_STORAGE_KEY, resolvedId);
           }
         });
       }
@@ -161,6 +180,9 @@ export function MicCheckScreen({ onComplete, onSkip, onCancel, isReady = true }:
   const handleDeviceChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const newId = e.target.value;
     setSelectedDeviceId(newId);
+    if (newId) {
+      localStorage.setItem(MIC_DEVICE_STORAGE_KEY, newId);
+    }
     startMic(newId);
   };
 
