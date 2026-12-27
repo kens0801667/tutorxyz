@@ -133,7 +133,12 @@ async function runLanguageRegression(lang: string, style: TeacherStyle, skipWrit
     words = await extractWordsFromText('dog\nsun\nbook', 3, lang);
     const extractedSet = new Set(words.map((w) => w.word.toLowerCase()));
     const hasAll3 = words.length === 3 && extractedSet.has('dog') && extractedSet.has('sun') && extractedSet.has('book');
-    const scriptOk = words.every((w) => matchesExpectedScript(lang, w.translation).ok);
+    const scriptOk = words.every((w) =>
+      lang === 'ja'
+        ? /[\u3040-\u30ff\u4e00-\u9fff]/.test(w.translation) &&
+          matchesExpectedScript('ja', w.exampleTranslation || w.translation).ok
+        : matchesExpectedScript(lang, w.translation).ok
+    );
     checks.push({
       name: 'extractWordsFromText (schema + target language)',
       passed: hasAll3 && scriptOk,

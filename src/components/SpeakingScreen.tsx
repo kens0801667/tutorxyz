@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Word, TestResult, TeacherStyle } from '../types';
-import { startLiveSpeakingSession, LiveWordResult } from '../services/gemini';
+import { startLiveSpeakingSession, LiveWordResult, LiveSpeakingSessionHandle } from '../services/gemini';
 import { trackSpeakingResult } from '../services/analytics';
 import { MIC_DEVICE_STORAGE_KEY } from './MicCheckScreen';
 
@@ -56,7 +56,7 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
   const [simCustomText, setSimCustomText] = useState('');
   const [devLogs, setDevLogs] = useState<Array<{ role: 'teacher' | 'student' | 'tool'; text: string }>>([]);
 
-  const sessionRef = useRef<any>(null);
+  const sessionRef = useRef<LiveSpeakingSessionHandle | null>(null);
   const helperTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -579,31 +579,27 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
     const session = sessionRef.current;
     if (!session || isFinishedRef.current || allWordsDoneRef.current || isSendingHelper) return;
 
-    const currentWord = words.find((w) => !wordResultsRef.current.has(w.word.toLowerCase()));
-    let promptText = '';
-    let noticeKey = '';
-
-    if (action === 'repeat') {
-      promptText = currentWord
-        ? `Please repeat the meaning clue "${currentWord.translation}" clearly in the student's language, and ask me to pronounce and spell the English word. DO NOT say the English word aloud!`
-        : "Please repeat the current word's meaning clue clearly without saying the English word.";
-      noticeKey = 'speaking.helpers.sent_repeat';
-    } else if (action === 'hint') {
-      promptText = currentWord
-        ? `Please give me a small hint (such as the first letter or how many letters it has) for the word "${currentWord.translation}" without revealing the full English word or full spelling yet.`
-        : 'Please give me a small spelling hint without saying the full English word.';
-      noticeKey = 'speaking.helpers.sent_hint';
-    } else {
-      promptText = currentWord
-        ? `I want to skip the current word ("${currentWord.translation}"). FIRST call recordWordResult for "${currentWord.word}" with passed=false and score=50 BEFORE speaking; then after the tool responds, briefly reveal "${currentWord.word}" and its spelling and ask ONLY the next word's meaning cue (or call finishTest if it was the last word).`
-        : 'Please skip this word: first call recordWordResult with passed=false and score=50, then move to the next word.';
-      noticeKey = 'speaking.helpers.sent_skip';
-    }
+    const currentWord = session.getCurrentWord() || words.find((w) => !wordResultsRef.current.has(w.word.toLowerCase()));
 
     try {
       setIsSendingHelper(true);
-      setHelperNotice(t(noticeKey));
-      session.sendRealtimeInput({ text: promptText });
+      if (action === 'skip') {
+        setHelperNotice(t('speaking.helpers.sent_skip'));
+        // Frontend-owned skip: immediately advances UI and dispatches the next word to the Live model
+        session.skipCurrentWord(t('speaking.word_needs_practice'));
+      } else if (action === 'repeat') {
+        setHelperNotice(t('speaking.helpers.sent_repeat'));
+        const promptText = currentWord
+          ? `Please repeat the meaning clue "${currentWord.translation}" clearly in the student's language, and ask me to pronounce and spell the English word. DO NOT say the English word aloud!`
+          : "Please repeat the current word's meaning clue clearly without saying the English word.";
+        session.sendRealtimeInput({ text: promptText });
+      } else {
+        setHelperNotice(t('speaking.helpers.sent_hint'));
+        const promptText = currentWord
+          ? `Please give me a small hint (such as the first letter or how many letters it has) for the word "${currentWord.translation}" without revealing the full English word or full spelling yet.`
+          : 'Please give me a small spelling hint without saying the full English word.';
+        session.sendRealtimeInput({ text: promptText });
+      }
 
       if (helperTimerRef.current) clearTimeout(helperTimerRef.current);
       helperTimerRef.current = setTimeout(() => {

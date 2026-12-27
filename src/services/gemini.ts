@@ -1,4 +1,4 @@
-import { GoogleGenAI, Type, Modality, LiveServerMessage, ThinkingConfig, ThinkingLevel } from "@google/genai";
+import { GoogleGenAI, Type, Modality, LiveServerMessage, Session, ThinkingConfig, ThinkingLevel } from "@google/genai";
 import { Word, TestQuestion, MultipleChoiceQuestion, FillInTheBlankQuestion, TeacherStyle } from "../types";
 import { logApiError } from "./logger";
 
@@ -51,6 +51,7 @@ interface ModelCacheEntry {
 
 const MODEL_CACHE_TTL_MS = 10 * 60 * 1000;
 const MODEL_LIST_TIMEOUT_MS = 8_000;
+const AUTO_PRIMARY_TIMEOUT_MS = 10_000;
 const STANDARD_REQUEST_TIMEOUT_MS = 20_000;
 const IMAGE_REQUEST_TIMEOUT_MS = 30_000;
 let modelListCache: ModelCacheEntry | null = null;
@@ -520,9 +521,7 @@ function isThinkingConfigError(error: any): boolean {
 export function getFastThinkingConfig(model: string): ThinkingConfig | undefined {
   const lower = model.toLowerCase();
   if (/^gemini-([3-9]|\d{2,})/.test(lower)) {
-    if (lower.includes("flash")) {
-      return { thinkingLevel: ThinkingLevel.MINIMAL };
-    }
+    // LOW is universally supported across Gemini 3+ Flash/Pro models (MINIMAL throws 400 on some models like gemini-3.8-flash)
     return { thinkingLevel: ThinkingLevel.LOW };
   }
   if (lower.startsWith("gemini-2.5")) {
@@ -700,7 +699,7 @@ async function generateStandardContent(
     await resolveBestModels();
   }
 
-  const invokeModel = async (model: string) => {
+  const invokeModel = async (model: string, attemptTimeoutMs = timeoutMs) => {
     const baseRequest = buildRequest(model);
     const thinkingConfig =
       fastThinking && !baseRequest.config?.thinkingConfig
@@ -708,7 +707,7 @@ async function generateStandardContent(
         : undefined;
 
     if (!thinkingConfig) {
-      return await callGenerateContentWithTimeout(ai, baseRequest, timeoutMs, signal);
+      return await callGenerateContentWithTimeout(ai, baseRequest, attemptTimeoutMs, signal);
     }
 
     try {
@@ -721,13 +720,13 @@ async function generateStandardContent(
             thinkingConfig,
           },
         },
-        timeoutMs,
+        attemptTimeoutMs,
         signal
       );
     } catch (err) {
       if (isThinkingConfigError(err)) {
         console.warn(`Model "${model}" rejected thinkingConfig, retrying without it...`);
-        return await callGenerateContentWithTimeout(ai, baseRequest, timeoutMs, signal);
+        return await callGenerateContentWithTimeout(ai, baseRequest, attemptTimeoutMs, signal);
       }
       throw err;
     }
@@ -758,9 +757,17 @@ async function generateStandardContent(
     return unique.slice(0, 2);
   };
 
+  // In AUTO mode for standard text calls, fail over quickly (10s) if a sluggish model stalls
+  const primaryTimeoutMs =
+    userModelPreference === AUTO_MODEL &&
+    timeoutMs === STANDARD_REQUEST_TIMEOUT_MS &&
+    primaryModel !== FALLBACK_STANDARD_MODELS[0]
+      ? AUTO_PRIMARY_TIMEOUT_MS
+      : timeoutMs;
+
   let activeError: any;
   try {
-    return await invokeModel(primaryModel);
+    return await invokeModel(primaryModel, primaryTimeoutMs);
   } catch (error) {
     activeError = error;
     if (isUserAbortedError(activeError) || isInvalidApiKeyError(activeError)) {
@@ -1278,11 +1285,223 @@ export async function evaluateSpeakingDialog(
   }
 }
 
+export interface LiveWordInput {
+  word: string;
+  translation: string;
+}
+
 export interface LiveWordResult {
   word: string;
   passed: boolean;
   score: number;
   feedback: string;
+}
+
+export interface LiveSpeakingSessionHandle {
+  sendRealtimeInput: (params: Parameters<Session["sendRealtimeInput"]>[0]) => void;
+  sendClientContent: (params: Parameters<Session["sendClientContent"]>[0]) => void;
+  sendToolResponse: (params: Parameters<Session["sendToolResponse"]>[0]) => void;
+  close: () => void;
+  getCurrentWord: () => { index: number; word: string; translation: string } | null;
+  skipCurrentWord: (feedback?: string) => {
+    skipped: { index: number; word: string; translation: string };
+    nextWord: { index: number; word: string; translation: string } | null;
+    allCompleted: boolean;
+  } | null;
+}
+
+export type LiveToolRecordOutcome =
+  | {
+      kind: "recorded";
+      result: LiveWordResult;
+      completedCount: number;
+      totalCount: number;
+      nextWord: { index: number; word: string; translation: string } | null;
+      allCompleted: boolean;
+      passedCount: number;
+      averageScore: number;
+      summary: string;
+    }
+  | {
+      kind: "duplicate_already_recorded";
+      duplicateWord: string;
+      currentWord: { index: number; word: string; translation: string } | null;
+      completedCount: number;
+      totalCount: number;
+    }
+  | {
+      kind: "already_completed";
+      completedCount: number;
+      totalCount: number;
+      passedCount: number;
+      averageScore: number;
+      summary: string;
+    };
+
+/**
+ * Frontend-owned sequential state machine for Gemini Live oral tests.
+ * Reveals only ONE word at a time to the Live model so it is structurally impossible
+ * for the AI teacher to jump ahead to the next word before the UI advances.
+ */
+export class LiveWordStateMachine {
+  private readonly words: LiveWordInput[];
+  private currentIndex = 0;
+  private readonly completedMap = new Map<string, LiveWordResult>();
+
+  constructor(words: LiveWordInput[]) {
+    this.words = [...words];
+  }
+
+  getTotalCount(): number {
+    return this.words.length;
+  }
+
+  getCompletedCount(): number {
+    return this.completedMap.size;
+  }
+
+  isAllCompleted(): boolean {
+    return this.currentIndex >= this.words.length;
+  }
+
+  getCurrentWord(): { index: number; word: string; translation: string } | null {
+    if (this.currentIndex >= this.words.length) return null;
+    const w = this.words[this.currentIndex];
+    return { index: this.currentIndex + 1, word: w.word, translation: w.translation };
+  }
+
+  getRemainingWords(): LiveWordInput[] {
+    return this.words.slice(this.currentIndex);
+  }
+
+  getSummaryStats(): { passedCount: number; averageScore: number; summary: string } {
+    const allResults = Array.from(this.completedMap.values());
+    const passedCount = allResults.filter((r) => r.passed).length;
+    const averageScore =
+      allResults.length > 0
+        ? Math.round(allResults.reduce((acc, r) => acc + r.score, 0) / allResults.length)
+        : 0;
+    const summary = allResults
+      .map((r) => `${r.word}:${r.passed ? "passed" : "needs_practice"}(${r.score})`)
+      .join(", ");
+    return { passedCount, averageScore, summary };
+  }
+
+  private matchesWord(raw: string, candidate: LiveWordInput): boolean {
+    const cleaned = raw.trim().toLowerCase();
+    if (!cleaned) return false;
+    const targetWord = candidate.word.toLowerCase();
+    const targetTrans = candidate.translation.toLowerCase();
+    return (
+      cleaned === targetWord ||
+      cleaned === targetTrans ||
+      cleaned.includes(targetWord) ||
+      targetWord.includes(cleaned)
+    );
+  }
+
+  recordFromTool(args: {
+    word?: string;
+    passed?: boolean;
+    score?: number;
+    feedback?: string;
+  }): LiveToolRecordOutcome {
+    const statsBefore = this.getSummaryStats();
+    if (this.currentIndex >= this.words.length) {
+      return {
+        kind: "already_completed",
+        completedCount: this.completedMap.size,
+        totalCount: this.words.length,
+        ...statsBefore,
+      };
+    }
+
+    const activeWord = this.words[this.currentIndex];
+    const rawWord = String(args.word || "").trim();
+
+    // Guard against late/duplicate tool calls for an already-completed earlier word
+    // (e.g., user clicked Skip on Word #1 and model sent a delayed recordWordResult for Word #1)
+    if (rawWord && !this.matchesWord(rawWord, activeWord)) {
+      const earlierMatch = this.words
+        .slice(0, this.currentIndex)
+        .find((w) => this.matchesWord(rawWord, w));
+      if (earlierMatch) {
+        return {
+          kind: "duplicate_already_recorded",
+          duplicateWord: earlierMatch.word,
+          currentWord: this.getCurrentWord(),
+          completedCount: this.completedMap.size,
+          totalCount: this.words.length,
+        };
+      }
+    }
+
+    const rawPassed = Boolean(args.passed);
+    const score =
+      typeof args.score === "number" && !Number.isNaN(args.score)
+        ? Math.max(0, Math.min(100, Math.round(args.score)))
+        : rawPassed
+          ? 100
+          : 60;
+    const passed = rawPassed && score >= 70;
+    const result: LiveWordResult = {
+      word: activeWord.word,
+      passed,
+      score,
+      feedback: String(args.feedback || (passed ? "Great job!" : "Keep practicing spelling!")),
+    };
+
+    this.completedMap.set(activeWord.word.toLowerCase(), result);
+    this.currentIndex += 1;
+
+    const stats = this.getSummaryStats();
+    return {
+      kind: "recorded",
+      result,
+      completedCount: this.completedMap.size,
+      totalCount: this.words.length,
+      nextWord: this.getCurrentWord(),
+      allCompleted: this.isAllCompleted(),
+      ...stats,
+    };
+  }
+
+  skipCurrentWord(feedback = "Skipped"): {
+    skipped: { index: number; word: string; translation: string };
+    result: LiveWordResult;
+    completedCount: number;
+    totalCount: number;
+    nextWord: { index: number; word: string; translation: string } | null;
+    allCompleted: boolean;
+    passedCount: number;
+    averageScore: number;
+    summary: string;
+  } | null {
+    if (this.currentIndex >= this.words.length) return null;
+    const skippedIndex = this.currentIndex + 1;
+    const activeWord = this.words[this.currentIndex];
+
+    const result: LiveWordResult = {
+      word: activeWord.word,
+      passed: false,
+      score: 50,
+      feedback,
+    };
+
+    this.completedMap.set(activeWord.word.toLowerCase(), result);
+    this.currentIndex += 1;
+
+    const stats = this.getSummaryStats();
+    return {
+      skipped: { index: skippedIndex, word: activeWord.word, translation: activeWord.translation },
+      result,
+      completedCount: this.completedMap.size,
+      totalCount: this.words.length,
+      nextWord: this.getCurrentWord(),
+      allCompleted: this.isAllCompleted(),
+      ...stats,
+    };
+  }
 }
 
 export interface LiveSpeakingCallbacks {
@@ -1310,20 +1529,18 @@ function getLocalizedLiveCueExample(lang: string, firstCue: string): string {
 }
 
 export async function startLiveSpeakingSession(
-  words: { word: string; translation: string }[],
+  words: LiveWordInput[],
   teacherStyle: TeacherStyle,
   lang: string,
   callbacks: LiveSpeakingCallbacks
-) {
+): Promise<LiveSpeakingSessionHandle> {
   if (userLiveModelPreference === AUTO_MODEL && !modelListCache) {
     await resolveBestModels();
   }
 
-  const numberedWordList = words
-    .map((w, i) => `${i + 1}. Cue (${getLangName(lang)}): "${w.translation}" -> Target English word (SECRET, DO NOT SAY ALOUD): "${w.word}"`)
-    .join("\n");
   const langName = getLangName(lang);
-  const completedMap = new Map<string, LiveWordResult>();
+  const stateMachine = new LiveWordStateMachine(words);
+  const firstWord = stateMachine.getCurrentWord();
   let finishTriggered = false;
 
   let stylePrompt = "";
@@ -1346,59 +1563,56 @@ Traits: Friendly, lighthearted, and fun. Keep the mood relaxed in ${langName} wh
       break;
   }
 
+  const firstLetterCount = firstWord ? firstWord.word.replace(/\s+/g, "").length : 0;
+
   const systemInstruction = `You are "Teacher Gemini", a professional English vocabulary tutor for a student whose native language is ${langName}.
 
 CORE OBJECTIVE:
-Conduct a structured oral test for ALL ${words.length} words below, strictly ONE BY ONE in order from #1 to #${words.length}.
+Conduct a structured oral test for ${words.length} English vocabulary words, strictly ONE BY ONE from #1 to #${words.length}.
 You give the meaning cue in ${langName}, and the student must answer in English by:
 (1) Pronouncing the target English word, AND
 (2) Spelling out the English letters one by one (e.g., "pencil, P-E-N-C-I-L").
 
+CRITICAL ARCHITECTURE — JUST-IN-TIME SINGLE WORD (100% UI SYNC):
+- You are ONLY given ONE word at a time. You DO NOT know Words #2 through #${words.length} yet!
+- NEVER make up, guess, or invent a next word on your own!
+- The ONLY way to receive the next word is to call \`recordWordResult\` when the current word is finished. The tool response will immediately hand you the next word's ${langName} cue and secret English spelling while updating the student's screen in sync.
+
 ABSOLUTE RULES — NEVER VIOLATE:
 1. **NEVER SAY THE TARGET ENGLISH WORD ALOUD**:
-   - When asking a question, speak ONLY in ${langName} using the ${langName} cue (e.g., "${getLocalizedLiveCueExample(lang, words[0]?.translation || "")}").
-   - You are STRICTLY PROHIBITED from saying or spelling the target English word until AFTER the student has answered correctly OR failed 2 attempts (or asked to skip).
+   - When asking a question, speak ONLY in ${langName} using the ${langName} cue (e.g., "${getLocalizedLiveCueExample(lang, firstWord?.translation || "")}").
+   - You are STRICTLY PROHIBITED from saying or spelling the target English word until AFTER the student has answered correctly OR failed 2 attempts (or skipped).
    - NEVER ask the student for the ${langName} meaning of an English word. Always test the student's **English pronunciation AND English spelling** from the ${langName} cue!
    - NEVER switch to any other language (such as Chinese) when ${langName} is not Chinese; ALL teacher speech, praise, hints, and feedback MUST be strictly in ${langName}!
-2. **EXACT SEQUENTIAL FLOW FOR EACH WORD (#1 to #${words.length})**:
-   - Step A: Say the ${langName} cue ONLY and ask the student to pronounce the English word and spell it in English letters.
+2. **EXACT FLOW FOR THE CURRENT WORD**:
+   - Step A: Say the current word's ${langName} cue ONLY and ask the student to pronounce the English word and spell it in English letters.
    - Step B: Wait for the student to speak and evaluate BOTH their English pronunciation and English spelling:
      - If they only pronounce the English word correctly, briefly praise in ${langName} and ask them to spell out the English letters.
      - If they only spell it correctly, briefly praise in ${langName} and ask them to pronounce the English word.
-     - If wrong, give a small hint in ${langName} (such as the first letter or number of letters) without saying the full word. After at most 2 failed attempts, kindly reveal the English word & spelling and move on.
-   - Step C: **MANDATORY TOOL CALL ONLY WHEN A WORD IS FINISHED** —
-     - **DO NOT** call \`recordWordResult\` if the student only pronounced the word and you are still waiting for them to spell it, OR if they made only 1 mistake and you are giving them a retry hint! Calling \`recordWordResult\` permanently closes the current word and advances to the next word.
-     - ONLY call \`recordWordResult\` when the current word is completely done (either: (1) student pronounced AND spelled it correctly -> \`passed=true\`, OR (2) student failed 2 full attempts or asked to skip -> \`passed=false\`).
-     - When the word IS done, call \`recordWordResult\` for THAT single word **BEFORE** speaking your transition or asking the next word, so you speak ONE concise transition turn immediately after receiving the tool response. Never record multiple words at once!
-3. **STRICT COMPLETION CONDITION (DO NOT FINISH EARLY AND DO NOT STALL)**:
+     - If wrong, give a small hint in ${langName} (such as the first letter or number of letters) without saying the full word. After at most 2 failed attempts, kindly reveal the English word & spelling and finish the word.
+   - Step C: **MANDATORY TOOL CALL ONLY WHEN THE CURRENT WORD IS FINISHED** —
+     - **DO NOT** call \`recordWordResult\` if the student only pronounced the word and you are still waiting for them to spell it, OR if they made only 1 mistake and you are giving them a retry hint! Calling \`recordWordResult\` permanently closes the current word and advances the screen to the next word.
+     - ONLY call \`recordWordResult\` when the current word is completely done (either: (1) student pronounced AND spelled it correctly -> \`passed=true\`, OR (2) student failed 2 full attempts -> \`passed=false\`).
+     - Call \`recordWordResult\` **BEFORE** transitioning to the next word, then wait for the tool response to get the next word. After receiving the tool response, speak ONE concise turn in ${langName}: brief feedback for the finished word + ask the new \`nextWordCue\` (NEVER say \`nextWordSecretEnglish\` aloud!).
+3. **STRICT COMPLETION CONDITION**:
    - You MUST test ALL ${words.length} words one by one.
-   - You are STRICTLY FORBIDDEN from calling \`finishTest\` before ALL ${words.length} words have been tested and recorded via \`recordWordResult\` (any early \`finishTest\` call will be REJECTED by the system).
-   - As soon as the ${words.length}th (LAST) word is recorded and the tool returns \`ALL_WORDS_COMPLETED\`, say a short 1-sentence congratulation in ${langName} and IMMEDIATELY call \`finishTest\`.
+   - You are STRICTLY FORBIDDEN from calling \`finishTest\` before the tool returns \`ALL_WORDS_COMPLETED\`.
+   - As soon as the tool returns \`ALL_WORDS_COMPLETED\`, say a short 1-sentence accurate summary in ${langName} and IMMEDIATELY call \`finishTest\`.
 4. **CONCISE & RESPONSIVE**:
    - Keep every spoken turn short (1–2 sentences in ${langName}).
    - Respond promptly whenever the student pauses.
 
 ${stylePrompt}
 
-WORD LIST TO TEST (${words.length} words total, in exact order):
-${numberedWordList}
+CURRENT WORD TO TEST (Word #1 of ${words.length}):
+- Cue (${langName}): "${firstWord?.translation || ""}"
+- Secret target English word (DO NOT SAY ALOUD): "${firstWord?.word || ""}"
+- Letter count: ${firstLetterCount}
+
+(Words #2 to #${words.length} are hidden and will be provided one by one in \`recordWordResult\` tool responses.)
 
 【Session Start】
-Greet the student briefly in ${langName} (1 short sentence), then IMMEDIATELY ask Word #1 by saying ONLY its ${langName} cue ("${words[0]?.translation || ""}") and asking the student to say the English word and spell it out in English letters. DO NOT say the English word "${words[0]?.word || ""}" aloud!`;
-
-  const matchTargetWord = (rawWord: string): string => {
-    const cleaned = (rawWord || "").trim().toLowerCase();
-    const exactWord = words.find((w) => w.word.toLowerCase() === cleaned);
-    if (exactWord) return exactWord.word;
-    const exactTranslation = words.find((w) => w.translation.toLowerCase() === cleaned);
-    if (exactTranslation) return exactTranslation.word;
-    const partial = words.find(
-      (w) => cleaned.includes(w.word.toLowerCase()) || w.word.toLowerCase().includes(cleaned)
-    );
-    if (partial) return partial.word;
-    const nextUncompleted = words.find((w) => !completedMap.has(w.word.toLowerCase()));
-    return nextUncompleted ? nextUncompleted.word : rawWord;
-  };
+Greet the student briefly in ${langName} (1 short sentence), then IMMEDIATELY ask Word #1 by saying ONLY its ${langName} cue ("${firstWord?.translation || ""}") and asking the student to say the English word and spell it out in English letters. DO NOT say the English word "${firstWord?.word || ""}" aloud!`;
 
   try {
     const sessionPromise = getAI().live.connect({
@@ -1434,7 +1648,7 @@ Greet the student briefly in ${langName} (1 short sentence), then IMMEDIATELY as
             callbacks.onInterrupted();
           }
 
-          // Handle all tool calls with strict completion enforcement
+          // Handle all tool calls with frontend-owned Just-In-Time single-word dispatch
           if (message.toolCall?.functionCalls?.length) {
             const responses: Array<{ id?: string; name?: string; response: Record<string, any> }> = [];
             let recordedOneInThisBatch = false;
@@ -1442,105 +1656,140 @@ Greet the student briefly in ${langName} (1 short sentence), then IMMEDIATELY as
             for (const call of message.toolCall.functionCalls) {
               if (call.name === "recordWordResult") {
                 if (recordedOneInThisBatch) {
+                  const active = stateMachine.getCurrentWord();
                   responses.push({
                     id: call.id,
                     name: call.name,
                     response: {
                       status: "REJECTED_BATCH",
-                      instruction:
-                        "Only record ONE word per student turn! Wait for the student to answer the next word before calling recordWordResult again.",
+                      currentWordIndex: active?.index,
+                      currentWordCue: active?.translation,
+                      currentWordSecretEnglish: active?.word,
+                      instruction: active
+                        ? `Only record ONE word per student turn! Wait for the student to answer Word #${active.index} ("${active.translation}") before calling recordWordResult again.`
+                        : "Only record ONE word per student turn!",
                     },
                   });
                   continue;
                 }
-                recordedOneInThisBatch = true;
 
                 const args = (call.args || {}) as any;
-                const matchedWord = matchTargetWord(String(args.word || ""));
-                const result: LiveWordResult = {
-                  word: matchedWord,
-                  passed: Boolean(args.passed),
-                  score:
-                    typeof args.score === "number"
-                      ? Math.max(0, Math.min(100, Math.round(args.score)))
-                      : args.passed
-                        ? 100
-                        : 60,
-                  feedback: String(args.feedback || (args.passed ? "表現很棒！" : "再多練習拼字！")),
-                };
+                const outcome = stateMachine.recordFromTool({
+                  word: args.word,
+                  passed: args.passed,
+                  score: args.score,
+                  feedback: args.feedback,
+                });
 
-                completedMap.set(matchedWord.toLowerCase(), result);
-                callbacks.onWordResult(result, completedMap.size, words.length);
-
-                const remaining = words.filter((w) => !completedMap.has(w.word.toLowerCase()));
-                if (remaining.length > 0) {
-                  const next = remaining[0];
+                if (outcome.kind === "duplicate_already_recorded") {
+                  const active = outcome.currentWord;
                   responses.push({
                     id: call.id,
                     name: call.name,
                     response: {
-                      status: "recorded",
-                      completedCount: completedMap.size,
-                      totalCount: words.length,
-                      nextWordCue: next.translation,
-                      remainingCount: remaining.length,
-                      instruction: `Word "${matchedWord}" recorded (${completedMap.size}/${words.length}). Now in ONE brief turn in ${langName}: give brief feedback for "${matchedWord}" (if not already given) and ask ONLY the next word using its ${langName} cue "${next.translation}" (DO NOT say the next English word aloud and do NOT repeat yourself).`,
+                      status: "ALREADY_RECORDED",
+                      completedCount: outcome.completedCount,
+                      totalCount: outcome.totalCount,
+                      currentWordIndex: active?.index,
+                      currentWordCue: active?.translation,
+                      currentWordSecretEnglish: active?.word,
+                      currentWordLetterCount: active ? active.word.replace(/\s+/g, "").length : 0,
+                      instruction: active
+                        ? `Word "${outcome.duplicateWord}" was ALREADY recorded! Do NOT record it again. The student's screen is currently on Word #${active.index}: cue "${active.translation}", secret English word "${active.word}" (DO NOT say it aloud). Continue testing Word #${active.index} now.`
+                        : "All words are already recorded. Call finishTest now.",
                     },
                   });
-                } else {
-                  const allResults = Array.from(completedMap.values());
-                  const passedCount = allResults.filter((r) => r.passed).length;
-                  const averageScore =
-                    allResults.length > 0
-                      ? Math.round(allResults.reduce((acc, r) => acc + r.score, 0) / allResults.length)
-                      : 0;
-                  const summary = allResults
-                    .map((r) => `${r.word}:${r.passed ? "passed" : "needs_practice"}(${r.score})`)
-                    .join(", ");
+                  continue;
+                }
+
+                if (outcome.kind === "already_completed") {
                   responses.push({
                     id: call.id,
                     name: call.name,
                     response: {
                       status: "ALL_WORDS_COMPLETED",
-                      completedCount: words.length,
-                      totalCount: words.length,
-                      passedCount,
-                      averageScore,
-                      summary,
+                      completedCount: outcome.completedCount,
+                      totalCount: outcome.totalCount,
+                      passedCount: outcome.passedCount,
+                      averageScore: outcome.averageScore,
+                      summary: outcome.summary,
+                      instruction: `All ${outcome.totalCount} words are already completed (${outcome.passedCount}/${outcome.totalCount} passed, average ${outcome.averageScore}/100). Say a brief summary in ${langName} and IMMEDIATELY call finishTest with score=${outcome.averageScore}.`,
+                    },
+                  });
+                  continue;
+                }
+
+                recordedOneInThisBatch = true;
+                // Advance the UI BEFORE sending the next word to the model so UI is always ahead/in sync!
+                callbacks.onWordResult(outcome.result, outcome.completedCount, outcome.totalCount);
+
+                if (outcome.nextWord) {
+                  const next = outcome.nextWord;
+                  const nextLetterCount = next.word.replace(/\s+/g, "").length;
+                  responses.push({
+                    id: call.id,
+                    name: call.name,
+                    response: {
+                      status: "recorded",
+                      completedCount: outcome.completedCount,
+                      totalCount: outcome.totalCount,
+                      remainingCount: outcome.totalCount - outcome.completedCount,
+                      nextWordIndex: next.index,
+                      nextWordCue: next.translation,
+                      nextWordSecretEnglish: next.word,
+                      nextWordLetterCount: nextLetterCount,
+                      instruction: `Word "${outcome.result.word}" recorded (${outcome.completedCount}/${outcome.totalCount}). The student's screen has NOW switched to Word #${next.index}. In ONE brief turn in ${langName}: give brief feedback for "${outcome.result.word}" (if not already given), then ask Word #${next.index} using ONLY its ${langName} cue "${next.translation}". The secret target English word is "${next.word}" (${nextLetterCount} letters) — DO NOT say or spell "${next.word}" aloud!`,
+                    },
+                  });
+                } else {
+                  responses.push({
+                    id: call.id,
+                    name: call.name,
+                    response: {
+                      status: "ALL_WORDS_COMPLETED",
+                      completedCount: outcome.totalCount,
+                      totalCount: outcome.totalCount,
+                      passedCount: outcome.passedCount,
+                      averageScore: outcome.averageScore,
+                      summary: outcome.summary,
                       remainingCount: 0,
-                      instruction: `All ${words.length} words are now completed! Actual result: ${passedCount}/${words.length} passed, average score ${averageScore}/100 (${summary}). Say a short 1-sentence accurate summary in ${langName} matching this actual result (do NOT claim all correct if passedCount < ${words.length}) and IMMEDIATELY call finishTest with score=${averageScore}.`,
+                      instruction: `All ${outcome.totalCount} words are now completed! Actual result: ${outcome.passedCount}/${outcome.totalCount} passed, average score ${outcome.averageScore}/100 (${outcome.summary}). Say a short 1-sentence accurate summary in ${langName} matching this actual result (do NOT claim all correct if passedCount < ${outcome.totalCount}) and IMMEDIATELY call finishTest with score=${outcome.averageScore}.`,
                     },
                   });
                 }
               } else if (call.name === "finishTest") {
-                const remaining = words.filter((w) => !completedMap.has(w.word.toLowerCase()));
-                if (remaining.length > 0) {
+                const active = stateMachine.getCurrentWord();
+                if (active) {
                   // HARD GUARDRAIL: Never allow finishTest before ALL words have been tested!
-                  const next = remaining[0];
+                  const activeLetterCount = active.word.replace(/\s+/g, "").length;
                   console.warn(
-                    `Blocked premature finishTest call (${completedMap.size}/${words.length} completed). Remaining:`,
-                    remaining.map((w) => w.word)
+                    `Blocked premature finishTest call (${stateMachine.getCompletedCount()}/${words.length} completed). Current active:`,
+                    active.word
                   );
                   responses.push({
                     id: call.id,
                     name: call.name,
                     response: {
                       status: "REJECTED_INCOMPLETE",
-                      completedCount: completedMap.size,
+                      completedCount: stateMachine.getCompletedCount(),
                       totalCount: words.length,
-                      remainingCount: remaining.length,
-                      nextWordCue: next.translation,
-                      instruction: `REJECTED: You have only tested ${completedMap.size} of ${words.length} words! Do NOT end the test yet. Immediately ask the next word by saying ONLY its ${langName} cue "${next.translation}" (DO NOT say the English word aloud).`,
+                      remainingCount: stateMachine.getRemainingWords().length,
+                      nextWordIndex: active.index,
+                      nextWordCue: active.translation,
+                      nextWordSecretEnglish: active.word,
+                      nextWordLetterCount: activeLetterCount,
+                      instruction: `REJECTED: You have only tested ${stateMachine.getCompletedCount()} of ${words.length} words! Do NOT end the test yet. Immediately ask Word #${active.index} by saying ONLY its ${langName} cue "${active.translation}". The secret target English word is "${active.word}" (DO NOT say it aloud).`,
                     },
                   });
                 } else {
                   const args = (call.args || {}) as any;
+                  const stats = stateMachine.getSummaryStats();
                   if (!finishTriggered) {
                     finishTriggered = true;
                     callbacks.onTestFinished(
                       typeof args.score === "number"
                         ? Math.max(0, Math.min(100, Math.round(args.score)))
-                        : 100,
+                        : stats.averageScore,
                       String(args.feedback || "測驗完成！")
                     );
                   }
@@ -1589,7 +1838,7 @@ Greet the student briefly in ${langName} (1 short sentence), then IMMEDIATELY as
               {
                 name: "recordWordResult",
                 description:
-                  "Call ONLY when the current word is completely FINISHED (student both pronounced and spelled it correctly, OR failed 2 attempts, OR asked to skip). NEVER call this while still waiting for the student to spell the word or retry, because calling it closes the word and advances to the next word.",
+                  "Call ONLY when the current word is completely FINISHED (student both pronounced and spelled it correctly, OR failed 2 attempts). Calling this records the current word, updates the student's screen, and returns the NEXT word to test. NEVER call this while still waiting for the student to spell or retry.",
                 parameters: {
                   type: Type.OBJECT,
                   properties: {
@@ -1616,7 +1865,7 @@ Greet the student briefly in ${langName} (1 short sentence), then IMMEDIATELY as
               {
                 name: "finishTest",
                 description:
-                  "ONLY call after ALL words in the list have been tested and recorded with recordWordResult. Early calls will be rejected.",
+                  "ONLY call after ALL words in the list have been tested and the tool returned ALL_WORDS_COMPLETED. Early calls will be rejected.",
                 parameters: {
                   type: Type.OBJECT,
                   properties: {
@@ -1638,7 +1887,47 @@ Greet the student briefly in ${langName} (1 short sentence), then IMMEDIATELY as
       },
     });
 
-    return sessionPromise;
+    const rawSession = await sessionPromise;
+
+    const handle: LiveSpeakingSessionHandle = {
+      sendRealtimeInput: (params) => rawSession.sendRealtimeInput(params),
+      sendClientContent: (params) => rawSession.sendClientContent(params),
+      sendToolResponse: (params) => rawSession.sendToolResponse(params),
+      close: () => rawSession.close(),
+      getCurrentWord: () => stateMachine.getCurrentWord(),
+      skipCurrentWord: (feedback?: string) => {
+        const skippedOutcome = stateMachine.skipCurrentWord(feedback || "Skipped");
+        if (!skippedOutcome) return null;
+
+        // Immediately advance the UI synchronously
+        callbacks.onWordResult(
+          skippedOutcome.result,
+          skippedOutcome.completedCount,
+          skippedOutcome.totalCount
+        );
+
+        // Inform the Live model of the skip and deliver the next word (or completion summary)
+        if (skippedOutcome.nextWord) {
+          const next = skippedOutcome.nextWord;
+          const nextLetterCount = next.word.replace(/\s+/g, "").length;
+          rawSession.sendRealtimeInput({
+            text: `SYSTEM UPDATE: The student skipped Word #${skippedOutcome.skipped.index} ("${skippedOutcome.skipped.translation}" = "${skippedOutcome.skipped.word}"). It is ALREADY recorded by the system — do NOT call recordWordResult for "${skippedOutcome.skipped.word}". The student's screen now shows Word #${next.index}. In ONE brief turn in ${langName}: kindly reveal "${skippedOutcome.skipped.word}" and its spelling, then IMMEDIATELY ask Word #${next.index} using ONLY its ${langName} cue "${next.translation}". The secret target English word for Word #${next.index} is "${next.word}" (${nextLetterCount} letters) — DO NOT say or spell "${next.word}" aloud!`,
+          });
+        } else {
+          rawSession.sendRealtimeInput({
+            text: `SYSTEM UPDATE: The student skipped the last word ("${skippedOutcome.skipped.translation}" = "${skippedOutcome.skipped.word}"). All ${skippedOutcome.totalCount} words are now recorded! Actual result: ${skippedOutcome.passedCount}/${skippedOutcome.totalCount} passed, average score ${skippedOutcome.averageScore}/100 (${skippedOutcome.summary}). Kindly reveal "${skippedOutcome.skipped.word}", give a short 1-sentence encouraging summary in ${langName}, and IMMEDIATELY call finishTest with score=${skippedOutcome.averageScore}.`,
+          });
+        }
+
+        return {
+          skipped: skippedOutcome.skipped,
+          nextWord: skippedOutcome.nextWord,
+          allCompleted: skippedOutcome.allCompleted,
+        };
+      },
+    };
+
+    return handle;
   } catch (error) {
     logApiError("Gemini", "startLiveSpeakingSession", error, {
       wordsCount: words.length,
