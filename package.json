@@ -11,6 +11,9 @@
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
+    "test:live": "tsx tests/regression-live.ts",
+    "test:e2e": "node tests/regression-e2e.mjs",
+    "test:e2e:prod": "node tests/regression-e2e.mjs --url=https://tutorxyz.ken7.me",
     "release": "standard-version"
   },
   "dependencies": {

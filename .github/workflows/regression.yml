@@ -1,0 +1,83 @@
+name: 自動化回歸測試 (E2E & Gemini Live Voice)
+
+on:
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: '遠端目標網址（留空則建置並測試本地 dist，例如 https://tutorxyz.ken7.me）'
+        required: false
+        default: ''
+      run_live_voice:
+        description: '執行 Layer 1：Gemini Live 多語系 16kHz PCM 語音回歸測試（需設定 GEMINI_API_KEY Secret）'
+        type: boolean
+        default: true
+      live_langs:
+        description: 'Live 語音測試語系（逗號分隔，或輸入 all 測全部 7 國語系）'
+        required: false
+        default: 'zh-Hant,ja,ko,es'
+
+jobs:
+  e2e-browser:
+    name: Layer 2 - Browser UI & Legal E2E
+    runs-on: ubuntu-latest
+    steps:
+      - name: 取得程式碼
+        uses: actions/checkout@v4
+
+      - name: 設定 Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: 安裝依賴
+        run: npm ci
+
+      - name: 型別檢查
+        run: npm run lint
+
+      - name: 建置本地 dist（當未指定遠端網址時）
+        if: ${{ inputs.target_url == '' }}
+        run: npm run build
+
+      - name: 執行瀏覽器 E2E 回歸測試
+        run: |
+          if [ -n "${{ inputs.target_url }}" ]; then
+            node tests/regression-e2e.mjs --url="${{ inputs.target_url }}"
+          else
+            npm run test:e2e
+          fi
+
+  live-voice:
+    name: Layer 1 - Gemini Live Multi-Language Voice
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_live_voice }}
+    steps:
+      - name: 取得程式碼
+        uses: actions/checkout@v4
+
+      - name: 設定 Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: 安裝依賴
+        run: npm ci
+
+      - name: 執行 Gemini Live 16kHz PCM 多語系語音回歸測試
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: npm run test:live -- --langs="${{ inputs.live_langs || 'zh-Hant,ja,ko,es' }}" --report="tests/live-report.json"
+
+      - name: 上傳語音回歸測試詳細報表
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemini-live-regression-report
+          path: tests/live-report.json
+          if-no-files-found: ignore

@@ -50,6 +50,37 @@ node register.js verify
 
 ---
 
-## 3. 常見問題
+## 3. 自動化回歸測試 (Regression Testing)
+
+本專案提供兩層自動化回歸測試，可在本機與 GitHub Actions（`.github/workflows/regression.yml`）重複執行：
+
+### Layer 2：瀏覽器前端回歸測試（本地或遠端站點）
+```bash
+# 1) 測試本地正式建置 (dist/)
+npm run build
+npm run test:e2e
+
+# 2) 直接測試遠端正式站 (https://tutorxyz.ken7.me)
+npm run test:e2e:prod
+
+# 或指定任意網址
+node tests/regression-e2e.mjs --url=https://tutorxyz.ken7.me
+```
+
+### Layer 1：Gemini Live 多語系 16kHz PCM 語音回歸測試
+使用 `tests/fixtures/audio/*.pcm` 確定性 16kHz 英文語音檔直接串流至 Gemini Live，驗證單字擷取、多語系純淨度、不洩漏英文答案、防誤判拼字、`recordWordResult`、`finishTest` 與筆試生成（不需 Google OAuth 登入）：
+```bash
+# 需先設定 GEMINI_API_KEY（可放於 .env.local 或環境變數）
+npm run test:live
+
+# 指定測試語系（或使用 --langs=all 跑全部 7 國語系）並輸出 JSON 報表
+npm run test:live -- --langs=zh-Hant,ja,ko,es --report=tests/live-report.json
+```
+
+> 在 GitHub 專案的 **Actions → 自動化回歸測試 (E2E & Gemini Live Voice) → Run workflow** 可直接遠端觸發（若要跑 Layer 1，請於 Repository Secrets 新增 `GEMINI_API_KEY`）。
+
+---
+
+## 4. 常見問題
 - **Gemini API 金鑰**: 請在登入後的「系統設定」中輸入您的 Gemini API Key。設定會儲存在您的 Google Drive App Data Folder 中。
 - **日曆/雲端硬碟權限**: 首次使用需授權 Google Calendar 與 Drive 存取。
