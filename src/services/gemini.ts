@@ -1,4 +1,4 @@
-import { GoogleGenAI, Type, Modality, LiveServerMessage } from "@google/genai";
+import { GoogleGenAI, Type, Modality, LiveServerMessage, ThinkingConfig, ThinkingLevel } from "@google/genai";
 import { Word, TestQuestion, MultipleChoiceQuestion, FillInTheBlankQuestion, TeacherStyle } from "../types";
 import { logApiError } from "./logger";
 
@@ -50,6 +50,9 @@ interface ModelCacheEntry {
 }
 
 const MODEL_CACHE_TTL_MS = 10 * 60 * 1000;
+const MODEL_LIST_TIMEOUT_MS = 8_000;
+const STANDARD_REQUEST_TIMEOUT_MS = 20_000;
+const IMAGE_REQUEST_TIMEOUT_MS = 30_000;
 let modelListCache: ModelCacheEntry | null = null;
 
 export interface GeneratedAudio {
@@ -402,16 +405,27 @@ export async function listAvailableModels(
 
   try {
     const ai = new GoogleGenAI({ apiKey: key });
-    const pager = await ai.models.list();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), MODEL_LIST_TIMEOUT_MS);
 
     const allModels: RawModelInfo[] = [];
-    for await (const m of pager) {
-      if (!m.name) continue;
-      allModels.push({
-        name: m.name.replace(/^models\//, ""),
-        supportedActions: m.supportedActions || [],
+    try {
+      const pager = await ai.models.list({
+        config: {
+          pageSize: 100,
+          abortSignal: controller.signal,
+        },
       });
-      if (allModels.length >= 250) break;
+      for await (const m of pager) {
+        if (!m.name) continue;
+        allModels.push({
+          name: m.name.replace(/^models\//, ""),
+          supportedActions: m.supportedActions || [],
+        });
+        if (allModels.length >= 250) break;
+      }
+    } finally {
+      clearTimeout(timer);
     }
 
     const result = classifyAndRankModels(allModels);
@@ -479,6 +493,45 @@ function getAI() {
     throw new Error("Gemini API Key is missing. Please set it up first.");
   }
   return new GoogleGenAI({ apiKey: key });
+}
+
+export function isUserAbortedError(error: any): boolean {
+  return error?.message === "USER_ABORTED" || error?.name === "UserAbortError";
+}
+
+function isRequestTimeoutError(error: any): boolean {
+  return error?.message === "REQUEST_TIMEOUT" || error?.name === "TimeoutError";
+}
+
+function isThinkingConfigError(error: any): boolean {
+  const status = error?.status;
+  const msg = String(error?.message || "").toLowerCase();
+  return (
+    status === 400 &&
+    (msg.includes("thinking") || msg.includes("thinking_level") || msg.includes("thinking_budget"))
+  );
+}
+
+/**
+ * Returns a low-latency thinking configuration tailored to the model generation.
+ * Without this, Gemini 3 models default to HIGH thinking and Gemini 2.5 models run
+ * dynamic thinking, which can add 15–60s of unnecessary latency to simple JSON tasks.
+ */
+export function getFastThinkingConfig(model: string): ThinkingConfig | undefined {
+  const lower = model.toLowerCase();
+  if (/^gemini-([3-9]|\d{2,})/.test(lower)) {
+    if (lower.includes("flash")) {
+      return { thinkingLevel: ThinkingLevel.MINIMAL };
+    }
+    return { thinkingLevel: ThinkingLevel.LOW };
+  }
+  if (lower.startsWith("gemini-2.5")) {
+    if (lower.includes("pro")) {
+      return { thinkingBudget: 128 };
+    }
+    return { thinkingBudget: 0 };
+  }
+  return undefined;
 }
 
 function isInvalidApiKeyError(error: any): boolean {
@@ -576,21 +629,116 @@ function parseJsonResponse<T>(response: any, fallbackValue: T): T {
   return JSON.parse(cleaned) as T;
 }
 
-async function generateStandardContent(
-  buildRequest: (model: string) => Parameters<GoogleGenAI["models"]["generateContent"]>[0]
+async function callGenerateContentWithTimeout(
+  ai: GoogleGenAI,
+  request: Parameters<GoogleGenAI["models"]["generateContent"]>[0],
+  timeoutMs: number,
+  externalSignal?: AbortSignal
 ) {
+  if (externalSignal?.aborted) {
+    const err = new Error("USER_ABORTED");
+    err.name = "UserAbortError";
+    throw err;
+  }
+
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onExternalAbort = () => controller.abort();
+  externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
+
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    return await ai.models.generateContent({
+      ...request,
+      config: {
+        ...request.config,
+        abortSignal: controller.signal,
+      },
+    });
+  } catch (error) {
+    if (externalSignal?.aborted) {
+      const abortErr = new Error("USER_ABORTED");
+      abortErr.name = "UserAbortError";
+      throw abortErr;
+    }
+    if (timedOut) {
+      const timeoutErr = new Error("REQUEST_TIMEOUT");
+      timeoutErr.name = "TimeoutError";
+      throw timeoutErr;
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    externalSignal?.removeEventListener("abort", onExternalAbort);
+  }
+}
+
+interface StandardContentOptions {
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  fastThinking?: boolean;
+}
+
+async function generateStandardContent(
+  buildRequest: (model: string) => Parameters<GoogleGenAI["models"]["generateContent"]>[0],
+  options: StandardContentOptions = {}
+) {
+  const {
+    timeoutMs = STANDARD_REQUEST_TIMEOUT_MS,
+    signal,
+    fastThinking = true,
+  } = options;
+
   const ai = getAI();
   // Ensure auto model is resolved before first call
   if (userModelPreference === AUTO_MODEL && !modelListCache) {
     await resolveBestModels();
   }
 
+  const invokeModel = async (model: string) => {
+    const baseRequest = buildRequest(model);
+    const thinkingConfig =
+      fastThinking && !baseRequest.config?.thinkingConfig
+        ? getFastThinkingConfig(model)
+        : undefined;
+
+    if (!thinkingConfig) {
+      return await callGenerateContentWithTimeout(ai, baseRequest, timeoutMs, signal);
+    }
+
+    try {
+      return await callGenerateContentWithTimeout(
+        ai,
+        {
+          ...baseRequest,
+          config: {
+            ...baseRequest.config,
+            thinkingConfig,
+          },
+        },
+        timeoutMs,
+        signal
+      );
+    } catch (err) {
+      if (isThinkingConfigError(err)) {
+        console.warn(`Model "${model}" rejected thinkingConfig, retrying without it...`);
+        return await callGenerateContentWithTimeout(ai, baseRequest, timeoutMs, signal);
+      }
+      throw err;
+    }
+  };
+
   const triedModels = new Set<string>();
   const primaryModel = resolvedStandardModel;
   triedModels.add(primaryModel);
 
-  const getFallbackQueue = async (): Promise<string[]> => {
-    const refreshed = await listAvailableModels(undefined, true);
+  const getFallbackQueue = async (forceRefresh: boolean): Promise<string[]> => {
+    const refreshed = await listAvailableModels(undefined, forceRefresh);
     const candidates = [...refreshed.standard, ...FALLBACK_STANDARD_MODELS];
     const seen = new Set<string>(triedModels);
     const unique: string[] = [];
@@ -607,26 +755,30 @@ async function generateStandardContent(
       unique.splice(stableIndex, 1);
       unique.unshift(stableGaModel);
     }
-    return unique.slice(0, 3);
+    return unique.slice(0, 2);
   };
 
   let activeError: any;
   try {
-    return await ai.models.generateContent(buildRequest(primaryModel));
+    return await invokeModel(primaryModel);
   } catch (error) {
     activeError = error;
-    if (isInvalidApiKeyError(activeError)) {
+    if (isUserAbortedError(activeError) || isInvalidApiKeyError(activeError)) {
       throw activeError;
     }
 
-    if (isTransientUnavailableError(activeError)) {
+    const isPrimaryPreview =
+      primaryModel.toLowerCase().includes("preview") || primaryModel.toLowerCase().includes("exp");
+
+    // Retry same model once on transient 503 ONLY when not an overloaded preview model in auto mode
+    if (isTransientUnavailableError(activeError) && !(userModelPreference === AUTO_MODEL && isPrimaryPreview)) {
       console.warn(`Model "${primaryModel}" temporarily unavailable. Retrying once...`);
-      await new Promise((r) => setTimeout(r, 1200));
+      await new Promise((r) => setTimeout(r, 1000));
       try {
-        return await ai.models.generateContent(buildRequest(primaryModel));
+        return await invokeModel(primaryModel);
       } catch (retryError) {
         activeError = retryError;
-        if (isInvalidApiKeyError(activeError)) {
+        if (isUserAbortedError(activeError) || isInvalidApiKeyError(activeError)) {
           throw activeError;
         }
       }
@@ -636,29 +788,31 @@ async function generateStandardContent(
       isModelNotFoundError(activeError) ||
       isModelCompatibilityError(activeError) ||
       (userModelPreference === AUTO_MODEL &&
-        (isTransientUnavailableError(activeError) || isQuotaExceededError(activeError)));
+        (isRequestTimeoutError(activeError) ||
+          isTransientUnavailableError(activeError) ||
+          isQuotaExceededError(activeError)));
 
     if (!canFallback) {
       throw activeError;
     }
 
     console.warn(
-      `Model "${primaryModel}" failed (${activeError?.status || "error"}). Falling back to next available standard model...`
+      `Model "${primaryModel}" failed (${activeError?.status || activeError?.message || "error"}). Falling back to next available standard model...`
     );
 
-    const fallbackQueue = await getFallbackQueue();
+    const fallbackQueue = await getFallbackQueue(isModelNotFoundError(activeError) || !modelListCache);
     let lastError = activeError;
 
     for (const fallbackModel of fallbackQueue) {
       triedModels.add(fallbackModel);
       try {
-        const result = await ai.models.generateContent(buildRequest(fallbackModel));
+        const result = await invokeModel(fallbackModel);
         resolvedStandardModel = fallbackModel;
         console.info(`Switched active standard model to working fallback: "${fallbackModel}"`);
         return result;
       } catch (fallbackError) {
         lastError = fallbackError;
-        if (isInvalidApiKeyError(fallbackError)) {
+        if (isUserAbortedError(fallbackError) || isInvalidApiKeyError(fallbackError)) {
           throw fallbackError;
         }
         console.warn(`Fallback model "${fallbackModel}" failed:`, fallbackError);
@@ -698,52 +852,70 @@ function normalizeWordList(rawData: any): Word[] {
     }));
 }
 
-export async function generateVocabulary(topic: string, level: string, count: number, lang: string): Promise<Word[]> {
+export async function generateVocabulary(
+  topic: string,
+  level: string,
+  count: number,
+  lang: string,
+  signal?: AbortSignal
+): Promise<Word[]> {
   try {
     const langName = getLangName(lang);
-    const response = await generateStandardContent((model) => ({
-      model,
-      contents: `You are a professional English teacher. Please generate ${count} essential vocabulary words based on: level "${level}", topic "${topic}". Please respond in JSON format and set the translation and explanation to ${langName}. Include fields: word (English word), pos (part of speech), meaning (word translation), exampleSentence (English sentence), exampleTranslation (example translation).`,
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.ARRAY,
-          items: {
-            type: Type.OBJECT,
-            properties: {
-              word: { type: Type.STRING },
-              meaning: { type: Type.STRING },
-              pos: { type: Type.STRING },
-              exampleSentence: { type: Type.STRING },
-              exampleTranslation: { type: Type.STRING },
+    const response = await generateStandardContent(
+      (model) => ({
+        model,
+        contents: `You are a professional English teacher. Please generate ${count} essential vocabulary words based on: level "${level}", topic "${topic}". Please respond in JSON format and set the translation and explanation to ${langName}. Include fields: word (English word), pos (part of speech), meaning (word translation), exampleSentence (English sentence), exampleTranslation (example translation).`,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                word: { type: Type.STRING },
+                meaning: { type: Type.STRING },
+                pos: { type: Type.STRING },
+                exampleSentence: { type: Type.STRING },
+                exampleTranslation: { type: Type.STRING },
+              },
+              required: ["word", "meaning", "pos", "exampleSentence", "exampleTranslation"],
             },
-            required: ["word", "meaning", "pos", "exampleSentence", "exampleTranslation"],
           },
         },
-      },
-    }));
+      }),
+      { signal }
+    );
 
     const rawData = parseJsonResponse<any[]>(response, []);
     return normalizeWordList(rawData);
   } catch (error) {
-    logApiError("Gemini", "generateVocabulary", error, { topic, level, count, lang, model: resolvedStandardModel });
+    if (!isUserAbortedError(error)) {
+      logApiError("Gemini", "generateVocabulary", error, { topic, level, count, lang, model: resolvedStandardModel });
+    }
     throw error;
   }
 }
 
-export async function extractWordsFromImage(base64Data: string, mimeType: string, count: number, lang: string): Promise<Word[]> {
+export async function extractWordsFromImage(
+  base64Data: string,
+  mimeType: string,
+  count: number,
+  lang: string,
+  signal?: AbortSignal
+): Promise<Word[]> {
   try {
     const langName = getLangName(lang);
-    const response = await generateStandardContent((model) => ({
-      model,
-      contents: [
-        {
-          inlineData: {
-            data: base64Data,
-            mimeType: mimeType,
+    const response = await generateStandardContent(
+      (model) => ({
+        model,
+        contents: [
+          {
+            inlineData: {
+              data: base64Data,
+              mimeType: mimeType,
+            },
           },
-        },
-        `Please extract English vocabulary words from this image. Return a JSON array with a maximum of ${count} words. Use ${langName} for translations and explanations. 
+          `Please extract English vocabulary words from this image. Return a JSON array with a maximum of ${count} words. Use ${langName} for translations and explanations. 
         Each word object must include: 
         - word: English word
         - meaning: translation in ${langName}
@@ -752,40 +924,50 @@ export async function extractWordsFromImage(base64Data: string, mimeType: string
         - exampleTranslation: translation of the example sentence in ${langName}
         
         If there are not enough words in the image, extract as many as possible. If no words are found, return an empty array [].`,
-      ],
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.ARRAY,
-          items: {
-            type: Type.OBJECT,
-            properties: {
-              word: { type: Type.STRING },
-              meaning: { type: Type.STRING },
-              pos: { type: Type.STRING },
-              exampleSentence: { type: Type.STRING },
-              exampleTranslation: { type: Type.STRING },
+        ],
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                word: { type: Type.STRING },
+                meaning: { type: Type.STRING },
+                pos: { type: Type.STRING },
+                exampleSentence: { type: Type.STRING },
+                exampleTranslation: { type: Type.STRING },
+              },
+              required: ["word", "meaning", "pos", "exampleSentence", "exampleTranslation"],
             },
-            required: ["word", "meaning", "pos", "exampleSentence", "exampleTranslation"],
           },
         },
-      },
-    }));
+      }),
+      { timeoutMs: IMAGE_REQUEST_TIMEOUT_MS, signal }
+    );
 
     const rawData = parseJsonResponse<any[]>(response, []);
     return normalizeWordList(rawData);
   } catch (error) {
-    logApiError("Gemini", "extractWordsFromImage", error, { mimeType, count, lang, model: resolvedStandardModel });
+    if (!isUserAbortedError(error)) {
+      logApiError("Gemini", "extractWordsFromImage", error, { mimeType, count, lang, model: resolvedStandardModel });
+    }
     throw error;
   }
 }
 
-export async function extractWordsFromText(text: string, count: number, lang: string): Promise<Word[]> {
+export async function extractWordsFromText(
+  text: string,
+  count: number,
+  lang: string,
+  signal?: AbortSignal
+): Promise<Word[]> {
   try {
     const langName = getLangName(lang);
-    const response = await generateStandardContent((model) => ({
-      model,
-      contents: `Please extract English vocabulary words from the following text. Return a JSON array with a maximum of ${count} words. Use ${langName} for translations and explanations.
+    const response = await generateStandardContent(
+      (model) => ({
+        model,
+        contents: `Please extract English vocabulary words from the following text. Return a JSON array with a maximum of ${count} words. Use ${langName} for translations and explanations.
         Each word object must include:
         - word: English word
         - meaning: translation in ${langName}
@@ -797,29 +979,33 @@ export async function extractWordsFromText(text: string, count: number, lang: st
         
         Text:
         ${text}`,
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.ARRAY,
-          items: {
-            type: Type.OBJECT,
-            properties: {
-              word: { type: Type.STRING },
-              meaning: { type: Type.STRING },
-              pos: { type: Type.STRING },
-              exampleSentence: { type: Type.STRING },
-              exampleTranslation: { type: Type.STRING },
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                word: { type: Type.STRING },
+                meaning: { type: Type.STRING },
+                pos: { type: Type.STRING },
+                exampleSentence: { type: Type.STRING },
+                exampleTranslation: { type: Type.STRING },
+              },
+              required: ["word", "meaning", "pos", "exampleSentence", "exampleTranslation"],
             },
-            required: ["word", "meaning", "pos", "exampleSentence", "exampleTranslation"],
           },
         },
-      },
-    }));
+      }),
+      { signal }
+    );
 
     const rawData = parseJsonResponse<any[]>(response, []);
     return normalizeWordList(rawData);
   } catch (error) {
-    logApiError("Gemini", "extractWordsFromText", error, { textLen: text.length, count, lang, model: resolvedStandardModel });
+    if (!isUserAbortedError(error)) {
+      logApiError("Gemini", "extractWordsFromText", error, { textLen: text.length, count, lang, model: resolvedStandardModel });
+    }
     throw error;
   }
 }

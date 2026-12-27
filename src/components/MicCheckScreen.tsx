@@ -6,12 +6,13 @@ import { trackMicCheck } from '../services/analytics';
 interface Props {
   onComplete: () => void;
   onSkip: () => void;
+  onCancel?: () => void;
   isReady?: boolean;
 }
 
 const WAVE_MULTIPLIERS = [0.35, 0.6, 0.9, 1.0, 0.85, 0.55, 0.35];
 
-export function MicCheckScreen({ onComplete, onSkip, isReady = true }: Props) {
+export function MicCheckScreen({ onComplete, onSkip, onCancel, isReady = true }: Props) {
   const { t } = useTranslation();
   const [micLevel, setMicLevel] = useState(0);
   const [hasDetectedSound, setHasDetectedSound] = useState(false);
@@ -285,7 +286,7 @@ export function MicCheckScreen({ onComplete, onSkip, isReady = true }: Props) {
           </div>
         )}
 
-        <div className="pt-1">
+        <div className="pt-1 space-y-2.5">
           <button
             type="button"
             onClick={() => {
@@ -324,6 +325,16 @@ export function MicCheckScreen({ onComplete, onSkip, isReady = true }: Props) {
               </>
             )}
           </button>
+
+          {!isReady && onCancel && (
+            <button
+              type="button"
+              onClick={onCancel}
+              className="btn-tactile-outline w-full py-2.5 px-4 rounded-xl text-sm font-bold cursor-pointer"
+            >
+              {t('settings.cancel')}
+            </button>
+          )}
         </div>
       </div>
 

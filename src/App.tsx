@@ -20,6 +20,7 @@ import {
   generateVocabulary,
   extractWordsFromImage,
   extractWordsFromText,
+  isUserAbortedError,
 } from './services/gemini';
 import { saveCustomList } from './services/history';
 import {
@@ -121,6 +122,7 @@ export default function App() {
 
   const pendingCalendarPayloadRef = useRef<PendingCalendarPayload | null>(null);
   const pendingCalendarReauthRef = useRef<boolean>(false);
+  const generationAbortRef = useRef<AbortController | null>(null);
   const oauthStateRef = useRef<string>(
     typeof crypto !== 'undefined' && crypto.randomUUID
       ? crypto.randomUUID().replace(/-/g, '').slice(0, 16)
@@ -437,7 +439,18 @@ export default function App() {
     }
   };
 
+  const handleCancelGeneration = () => {
+    generationAbortRef.current?.abort();
+    generationAbortRef.current = null;
+    setIsGenerating(false);
+    setMode('setup');
+  };
+
   const handleStart = async (config: any) => {
+    generationAbortRef.current?.abort();
+    const controller = new AbortController();
+    generationAbortRef.current = controller;
+
     setSetupDraft({
       inputMode: config.inputMode,
       topic: config.topic,
@@ -457,7 +470,13 @@ export default function App() {
       const lang = i18n.language;
 
       if (config.inputMode === 'topic') {
-        generatedWords = await generateVocabulary(config.topic, config.level, config.count, lang);
+        generatedWords = await generateVocabulary(
+          config.topic,
+          config.level,
+          config.count,
+          lang,
+          controller.signal
+        );
         const savedList = saveCustomList(
           'topic',
           generatedWords,
@@ -469,18 +488,31 @@ export default function App() {
         finalLevel = t('setup.history_label');
       } else if (config.inputMode === 'image' && config.selectedImage && config.imagePreview) {
         const base64Data = config.imagePreview.split(',')[1];
-        generatedWords = await extractWordsFromImage(base64Data, config.selectedImage.type, config.count, lang);
+        generatedWords = await extractWordsFromImage(
+          base64Data,
+          config.selectedImage.type,
+          config.count,
+          lang,
+          controller.signal
+        );
         if (generatedWords.length === 0) throw new Error('NO_WORDS_DETECTED');
         const savedList = saveCustomList('image', generatedWords, t('setup.custom_list_label'));
         finalTopic = savedList.title;
         finalLevel = t('setup.custom_list_label');
       } else if (config.inputMode === 'text' && config.customText.trim()) {
-        generatedWords = await extractWordsFromText(config.customText, config.count, lang);
+        generatedWords = await extractWordsFromText(
+          config.customText,
+          config.count,
+          lang,
+          controller.signal
+        );
         if (generatedWords.length === 0) throw new Error('NO_WORDS_DETECTED');
         const savedList = saveCustomList('text', generatedWords, t('setup.custom_list_label'));
         finalTopic = savedList.title;
         finalLevel = t('setup.custom_list_label');
       }
+
+      if (controller.signal.aborted) return;
 
       if (generatedWords.length === 0) {
         throw new Error('NO_WORDS_DETECTED');
@@ -500,6 +532,10 @@ export default function App() {
         uiLang: lang,
       });
     } catch (error: any) {
+      if (isUserAbortedError(error) || controller.signal.aborted) {
+        setMode('setup');
+        return;
+      }
       console.error(error);
       const errMsg = String(error?.message || '');
       const status = error?.status;
@@ -524,7 +560,10 @@ export default function App() {
       }
       setMode('setup');
     } finally {
-      setIsGenerating(false);
+      if (generationAbortRef.current === controller) {
+        generationAbortRef.current = null;
+        setIsGenerating(false);
+      }
     }
   };
 
@@ -651,6 +690,9 @@ export default function App() {
   };
 
   const handleRestart = () => {
+    generationAbortRef.current?.abort();
+    generationAbortRef.current = null;
+    setIsGenerating(false);
     setWords([]);
     setSpeakingResults([]);
     setWrittenResults([]);
@@ -861,6 +903,7 @@ export default function App() {
             <MicCheckScreen
               onComplete={handleMicCheckComplete}
               onSkip={handleMicCheckComplete}
+              onCancel={handleCancelGeneration}
               isReady={!isGenerating}
             />
           )}

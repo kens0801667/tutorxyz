@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { classifyAndRankModels, RawModelInfo } from "../src/services/gemini";
+import { ThinkingLevel } from "@google/genai";
+import { classifyAndRankModels, getFastThinkingConfig, RawModelInfo } from "../src/services/gemini";
 
 const REALISTIC_2026_MODELS: RawModelInfo[] = [
   { name: "models/gemini-3.1-flash-image-preview", supportedActions: ["generateContent", "countTokens"] },
@@ -69,5 +70,26 @@ const resFuture = classifyAndRankModels([
   { name: "models/gemini-3.1-flash", supportedActions: ["generateContent"] },
 ]);
 assert.equal(resFuture.recommended.standard, "gemini-3.1-flash");
+
+// Test 4: Fast thinkingConfig avoids 20-60s+ default HIGH/dynamic thinking latency
+assert.deepEqual(getFastThinkingConfig("gemini-3-flash-preview"), {
+  thinkingLevel: ThinkingLevel.MINIMAL,
+});
+assert.deepEqual(getFastThinkingConfig("gemini-3.1-flash-lite-preview"), {
+  thinkingLevel: ThinkingLevel.MINIMAL,
+});
+assert.deepEqual(getFastThinkingConfig("gemini-3.1-pro-preview"), {
+  thinkingLevel: ThinkingLevel.LOW,
+});
+assert.deepEqual(getFastThinkingConfig("gemini-2.5-flash"), {
+  thinkingBudget: 0,
+});
+assert.deepEqual(getFastThinkingConfig("gemini-2.5-flash-lite"), {
+  thinkingBudget: 0,
+});
+assert.deepEqual(getFastThinkingConfig("gemini-2.5-pro"), {
+  thinkingBudget: 128,
+});
+assert.equal(getFastThinkingConfig("gemini-2.0-flash"), undefined);
 
 console.log("ALL MODEL SELECTION TESTS PASSED!");
