@@ -28,11 +28,25 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
   const [helperNotice, setHelperNotice] = useState<string | null>(null);
   const [isSendingHelper, setIsSendingHelper] = useState(false);
 
+  // DEV-only 16kHz PCM audio simulator & live transcript inspector
+  const [isSimulatingVoice, setIsSimulatingVoice] = useState(false);
+  const [mutePhysicalMicInDev, setMutePhysicalMicInDev] = useState(false);
+  const [simCustomText, setSimCustomText] = useState('');
+  const [devLogs, setDevLogs] = useState<Array<{ role: 'teacher' | 'student' | 'tool'; text: string }>>([]);
+
   const sessionRef = useRef<any>(null);
   const helperTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const workletNodeRef = useRef<AudioWorkletNode | null>(null);
+  const isSimulatingAudioRef = useRef<boolean>(false);
+  const mutePhysicalMicRef = useRef<boolean>(false);
+  const teacherTurnBufRef = useRef<string>('');
+  const studentTurnBufRef = useRef<string>('');
+
+  useEffect(() => {
+    mutePhysicalMicRef.current = mutePhysicalMicInDev;
+  }, [mutePhysicalMicInDev]);
 
   const nextPlayTimeRef = useRef<number>(0);
   const sourceNodesRef = useRef<AudioBufferSourceNode[]>([]);
@@ -89,10 +103,12 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
         autoFinishTimerRef.current = null;
       }
 
-      const computedScore =
-        typeof score === 'number' && !Number.isNaN(score)
+      const hasRecordedWords = wordResultsRef.current.size > 0;
+      const computedScore = hasRecordedWords
+        ? computeAggregatedScore()
+        : typeof score === 'number' && !Number.isNaN(score)
           ? Math.max(0, Math.min(100, Math.round(score)))
-          : computeAggregatedScore();
+          : 0;
       const computedFeedback =
         feedback && feedback.trim() ? feedback.trim() : t('speaking.auto_finished_feedback');
 
@@ -145,6 +161,9 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
     setTestFinished(false);
     setConnectionError(null);
     setIsConnecting(true);
+    setDevLogs([]);
+    teacherTurnBufRef.current = '';
+    studentTurnBufRef.current = '';
 
     const interruptAudioPlayback = () => {
       sourceNodesRef.current.forEach((source) => {
@@ -272,6 +291,15 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
               ...prev,
               [result.word.toLowerCase()]: result,
             }));
+            if (import.meta.env.DEV) {
+              setDevLogs((prev) => [
+                ...prev.slice(-24),
+                {
+                  role: 'tool',
+                  text: `recordWordResult(${result.word}, passed=${result.passed}, score=${result.score}, feedback="${result.feedback}") [${completedCount}/${totalCount}]`,
+                },
+              ]);
+            }
 
             // Explicit deterministic completion condition: all words tested!
             if (completedCount >= totalCount && !allWordsDoneRef.current) {
@@ -285,12 +313,47 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
               }, 8000);
             }
           },
+          onOutputTranscript: (chunk) => {
+            if (!isActive || !import.meta.env.DEV) return;
+            teacherTurnBufRef.current += chunk;
+            const snapshot = teacherTurnBufRef.current;
+            setDevLogs((prev) => {
+              const last = prev[prev.length - 1];
+              if (last && last.role === 'teacher') {
+                return [...prev.slice(0, -1), { role: 'teacher', text: snapshot }];
+              }
+              return [...prev.slice(-24), { role: 'teacher', text: snapshot }];
+            });
+          },
+          onInputTranscript: (chunk) => {
+            if (!isActive || !import.meta.env.DEV) return;
+            studentTurnBufRef.current += chunk;
+            const snapshot = studentTurnBufRef.current;
+            setDevLogs((prev) => {
+              const last = prev[prev.length - 1];
+              if (last && last.role === 'student') {
+                return [...prev.slice(0, -1), { role: 'student', text: snapshot }];
+              }
+              return [...prev.slice(-24), { role: 'student', text: snapshot }];
+            });
+          },
+          onTurnComplete: () => {
+            if (!isActive || !import.meta.env.DEV) return;
+            teacherTurnBufRef.current = '';
+            studentTurnBufRef.current = '';
+          },
           onTestFinished: (score, feedback) => {
             if (!isActive) return;
             // Extra client-side safety check: only accept finish if all words were tested
             if (wordResultsRef.current.size < words.length) {
               console.warn('Ignored premature onTestFinished before all words completed.');
               return;
+            }
+            if (import.meta.env.DEV) {
+              setDevLogs((prev) => [
+                ...prev.slice(-24),
+                { role: 'tool', text: `finishTest(score=${score}, feedback="${feedback}")` },
+              ]);
             }
             finalizeTest(score, feedback);
           },
@@ -314,7 +377,7 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
         });
 
         workletNode.port.onmessage = (e) => {
-          if (!isActive || isFinishedRef.current) return;
+          if (!isActive || isFinishedRef.current || isSimulatingAudioRef.current || mutePhysicalMicRef.current) return;
           const pcm16 = new Int16Array(e.data);
           let binary = '';
           const bytes = new Uint8Array(pcm16.buffer);
@@ -428,8 +491,8 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
       noticeKey = 'speaking.helpers.sent_hint';
     } else {
       promptText = currentWord
-        ? `I want to skip the current word ("${currentWord.translation}"). Briefly tell me the correct English word "${currentWord.word}" and its spelling, IMMEDIATELY call recordWordResult for "${currentWord.word}" with passed=false and score=50, and then move to the next word by saying ONLY its meaning clue (or finishTest if it was the last word).`
-        : 'Please skip this word, call recordWordResult with passed=false and score=50, and move to the next word.';
+        ? `I want to skip the current word ("${currentWord.translation}"). FIRST call recordWordResult for "${currentWord.word}" with passed=false and score=50 BEFORE speaking; then after the tool responds, briefly reveal "${currentWord.word}" and its spelling and ask ONLY the next word's meaning cue (or call finishTest if it was the last word).`
+        : 'Please skip this word: first call recordWordResult with passed=false and score=50, then move to the next word.';
       noticeKey = 'speaking.helpers.sent_skip';
     }
 
@@ -452,6 +515,70 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
       setHelperNotice(null);
     }
   };
+
+  // DEV-only: synthesizes real 16kHz English PCM audio on the Vite dev server and streams it
+  // directly into Gemini Live's sendRealtimeInput audio channel, identical to real microphone speech.
+  const injectRealPcmVoice = async (spokenText: string) => {
+    if (!import.meta.env.DEV) return;
+    const session = sessionRef.current;
+    if (!session || isFinishedRef.current || isSimulatingVoice || !spokenText.trim()) return;
+
+    setIsSimulatingVoice(true);
+    setMutePhysicalMicInDev(true);
+    mutePhysicalMicRef.current = true;
+    isSimulatingAudioRef.current = true;
+    studentTurnBufRef.current = '';
+    setHelperNotice(`🎙️ DEV 正在串流 16kHz 真實語音：「${spokenText}」`);
+
+    try {
+      const res = await fetch(`/__dev/tts-pcm?text=${encodeURIComponent(spokenText)}&rate=-1`);
+      if (!res.ok) throw new Error(await res.text());
+      const arrayBuffer = await res.arrayBuffer();
+      const rawBytes = new Uint8Array(arrayBuffer);
+      if (rawBytes.byteLength === 0) {
+        throw new Error('Synthesized PCM audio is empty (0 bytes)');
+      }
+
+      // 16kHz * 2 bytes/sample = 32000 bytes/sec => 3200 bytes per 100ms chunk
+      const chunkBytes = 3200;
+      const sendPcmChunk = (bytes: Uint8Array) => {
+        let binary = '';
+        for (let i = 0; i < bytes.byteLength; i++) {
+          binary += String.fromCharCode(bytes[i]);
+        }
+        session.sendRealtimeInput({
+          media: { data: window.btoa(binary), mimeType: 'audio/pcm;rate=16000' },
+        });
+      };
+
+      for (let offset = 0; offset < rawBytes.byteLength; offset += chunkBytes) {
+        if (isFinishedRef.current || !sessionRef.current) break;
+        const slice = rawBytes.subarray(offset, Math.min(offset + chunkBytes, rawBytes.byteLength));
+        sendPcmChunk(slice);
+        await new Promise((r) => setTimeout(r, 95));
+      }
+
+      // Send brief trailing silence + explicit audioStreamEnd so Gemini Live VAD closes the turn immediately
+      const silenceChunk = new Uint8Array(chunkBytes);
+      for (let i = 0; i < 6; i++) {
+        if (isFinishedRef.current || !sessionRef.current) break;
+        sendPcmChunk(silenceChunk);
+        await new Promise((r) => setTimeout(r, 80));
+      }
+      if (!isFinishedRef.current && sessionRef.current) {
+        session.sendRealtimeInput({ audioStreamEnd: true });
+      }
+    } catch (err) {
+      console.error('DEV PCM voice injection failed:', err);
+      setHelperNotice(`DEV 語音注入失敗：${String((err as Error)?.message || err)}`);
+    } finally {
+      isSimulatingAudioRef.current = false;
+      setIsSimulatingVoice(false);
+      setTimeout(() => setHelperNotice(null), 1500);
+    }
+  };
+
+  const currentUntestedWord = words.find((w) => !wordResults[w.word.toLowerCase()]);
 
   const completedCount = Object.keys(wordResults).length;
 
@@ -690,6 +817,7 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
 
             {/* Escape hatch so the user is never stuck even if they want to finish and proceed to written test */}
             <button
+              type="button"
               onClick={handleManualFinish}
               className={`w-full py-3 rounded-2xl font-bold text-sm sm:text-base transition-colors flex items-center justify-center gap-2 ${
                 allWordsDone || completedCount >= words.length
@@ -700,6 +828,115 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
               {t('speaking.finish_early_button')}
               <ArrowRight className="w-4 h-4" />
             </button>
+
+            {/* DEV-only real 16kHz PCM voice simulator & Live transcript debugger */}
+            {import.meta.env.DEV && (
+              <div className="w-full bg-slate-900 text-slate-100 rounded-2xl p-4 space-y-3 text-left border border-slate-700">
+                <div className="flex items-center justify-between gap-2 text-xs font-mono flex-wrap">
+                  <span className="font-bold text-emerald-400">🎙️ DEV 16kHz PCM 真實語音模擬器</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setMutePhysicalMicInDev((v) => !v)}
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-bold cursor-pointer ${
+                        mutePhysicalMicInDev
+                          ? 'bg-amber-600/30 text-amber-300 border border-amber-500/40'
+                          : 'bg-slate-800 text-slate-400 border border-slate-700'
+                      }`}
+                    >
+                      {mutePhysicalMicInDev ? '🔇 實體麥克風已靜音' : '🎤 實體麥克風開啟'}
+                    </button>
+                    <span className="text-slate-400">
+                      {currentUntestedWord ? `目標: ${currentUntestedWord.word}` : '全部完成'}
+                    </span>
+                  </div>
+                </div>
+                {currentUntestedWord && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      data-testid="dev-sim-correct"
+                      disabled={isSimulatingVoice || allWordsDone}
+                      onClick={() => {
+                        const letters = currentUntestedWord.word.split('').join('. ');
+                        injectRealPcmVoice(`${currentUntestedWord.word}. ${letters}.`);
+                      }}
+                      className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-xs font-bold text-white cursor-pointer"
+                    >
+                      ✅ 唸對＋拼對
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="dev-sim-wrong"
+                      disabled={isSimulatingVoice || allWordsDone}
+                      onClick={() => {
+                        const wrong =
+                          currentUntestedWord.word.length > 2
+                            ? currentUntestedWord.word.slice(0, -1)
+                            : `${currentUntestedWord.word}z`;
+                        const letters = wrong.split('').join('. ');
+                        injectRealPcmVoice(`${currentUntestedWord.word}. ${letters}.`);
+                      }}
+                      className="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-40 text-xs font-bold text-white cursor-pointer"
+                    >
+                      ❌ 故意拼錯
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="dev-sim-word-only"
+                      disabled={isSimulatingVoice || allWordsDone}
+                      onClick={() => injectRealPcmVoice(`${currentUntestedWord.word}.`)}
+                      className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-xs font-bold text-white cursor-pointer"
+                    >
+                      🗣️ 只唸不拼
+                    </button>
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={simCustomText}
+                    onChange={(e) => setSimCustomText(e.target.value)}
+                    placeholder="自訂英文語音內容..."
+                    className="flex-1 px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-white outline-none focus:border-indigo-400"
+                  />
+                  <button
+                    type="button"
+                    disabled={isSimulatingVoice || !simCustomText.trim()}
+                    onClick={() => injectRealPcmVoice(simCustomText)}
+                    className="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 disabled:opacity-40 text-xs font-bold text-white cursor-pointer"
+                  >
+                    送出語音
+                  </button>
+                </div>
+                <div
+                  data-testid="dev-live-transcript"
+                  className="bg-slate-950 rounded-xl p-2.5 max-h-40 overflow-y-auto font-mono text-[11px] space-y-1 border border-slate-800"
+                >
+                  {devLogs.length === 0 ? (
+                    <div className="text-slate-500">等待 Gemini Live 語音與轉錄...</div>
+                  ) : (
+                    devLogs.map((log, i) => (
+                      <div
+                        key={i}
+                        className={
+                          log.role === 'teacher'
+                            ? 'text-indigo-300'
+                            : log.role === 'student'
+                              ? 'text-emerald-300'
+                              : 'text-amber-300'
+                        }
+                      >
+                        <span className="font-bold">
+                          {log.role === 'teacher' ? '🤖 Teacher: ' : log.role === 'student' ? '🧑 Heard: ' : '🔧 Tool: '}
+                        </span>
+                        <span>{log.text}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

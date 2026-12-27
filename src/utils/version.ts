@@ -41,27 +41,52 @@ export function formatBuildTime(iso: string): string {
   }
 }
 
+const VERSION_CHECK_COOLDOWN_MS = 60_000;
+let lastCheckedAt = 0;
+let cachedNewVersion: AppVersionInfo | null = null;
+let inFlightCheck: Promise<AppVersionInfo | null> | null = null;
+
 /**
  * Checks /version.json (cache-busted) to detect if a newer version has been deployed.
+ * Deduplicates concurrent requests and throttles checks to avoid redundant polling.
  */
-export async function checkForNewVersion(): Promise<AppVersionInfo | null> {
+export async function checkForNewVersion(force = false): Promise<AppVersionInfo | null> {
   if (typeof window === 'undefined' || env.DEV) return null;
-  try {
-    const res = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
-    if (!res.ok) return null;
-    const remote = await res.json();
-    if (remote?.fullVersion && remote.fullVersion !== APP_VERSION_INFO.fullVersion) {
-      return {
-        version: remote.version || '',
-        buildNumber: remote.buildNumber || '',
-        gitSha: remote.gitSha || '',
-        buildTime: remote.buildTime || '',
-        fullVersion: remote.fullVersion,
-        shortLabel: `v${remote.version} · #${remote.buildNumber} (${remote.gitSha})`,
-      };
-    }
-    return null;
-  } catch {
+  if (cachedNewVersion) return cachedNewVersion;
+
+  const now = Date.now();
+  if (!force && lastCheckedAt > 0 && now - lastCheckedAt < VERSION_CHECK_COOLDOWN_MS) {
     return null;
   }
+
+  if (inFlightCheck) {
+    return inFlightCheck;
+  }
+
+  lastCheckedAt = now;
+  inFlightCheck = (async () => {
+    try {
+      const res = await fetch(`/version.json?t=${now}`, { cache: 'no-store' });
+      if (!res.ok) return null;
+      const remote = await res.json();
+      if (remote?.fullVersion && remote.fullVersion !== APP_VERSION_INFO.fullVersion) {
+        cachedNewVersion = {
+          version: remote.version || '',
+          buildNumber: remote.buildNumber || '',
+          gitSha: remote.gitSha || '',
+          buildTime: remote.buildTime || '',
+          fullVersion: remote.fullVersion,
+          shortLabel: `v${remote.version} · #${remote.buildNumber} (${remote.gitSha})`,
+        };
+        return cachedNewVersion;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      inFlightCheck = null;
+    }
+  })();
+
+  return inFlightCheck;
 }

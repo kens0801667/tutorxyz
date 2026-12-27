@@ -13,7 +13,12 @@
     "privacy": "Política de Privacidad",
     "terms": "Términos de Servicio",
     "contact": "Contactar Soporte",
-    "copyright": "© 2026 tutorxyz. Todos los derechos reservados."
+    "copyright": "© 2026 tutorxyz. Todos los derechos reservados.",
+    "language_label": "Seleccionar idioma",
+    "logging_in": "Abriendo inicio de sesión de Google...",
+    "popup_blocked": "No se pudo abrir la ventana de inicio de sesión de Google. Comprueba si el navegador bloquea las ventanas emergentes o recarga la página e inténtalo de nuevo.",
+    "popup_closed": "Cerraste la ventana de inicio de sesión de Google. Haz clic nuevamente para continuar.",
+    "login_failed": "No se pudo iniciar sesión con Google. Inténtalo de nuevo."
   },
   "setup": {
     "title": "Tutor de Vocabulario con IA",
@@ -102,7 +107,10 @@
       "example": "Ejemplo",
       "explain": "Explicar",
       "stop": "Detener"
-    }
+    },
+    "example_audio": "Reproducir pronunciación del ejemplo",
+    "stop": "Detener audio",
+    "tts_fallback_notice": "Cuota de voz IA alcanzada temporalmente; usando voz rápida del navegador"
   },
   "speaking": {
     "title": "Prueba de Voz en Tiempo Real",
@@ -148,7 +156,8 @@
     "view_report": "Ver reporte",
     "correct": "¡Correcto!",
     "wrong": "Incorrecto",
-    "correct_is": "La respuesta correcta es:"
+    "correct_is": "La respuesta correcta es:",
+    "retry": "Reintentar generación"
   },
   "report": {
     "title": "Reporte de Aprendizaje",
@@ -273,10 +282,11 @@
       "standard_label": "Modelo auxiliar (texto/imágenes)",
       "live_label": "Modelo de conversación (Gemini Live)",
       "volume_label": "Volumen de voz",
-      "volume_adjust_hint": "Adjust Voice Level Intensity (Ajustar intensidad)",
+      "volume_adjust_hint": "Haz clic o arrastra para ajustar el volumen",
       "auto_option": "Selección automática del mejor modelo (Recomendado)",
       "auto_summary_title": "Modelos activos actualmente",
-      "flashcard_voice_label": "Motor de voz para tarjetas"
+      "flashcard_voice_label": "Motor de voz para tarjetas",
+      "volume_level_label": "Nivel"
     }
   },
   "mic_check": {

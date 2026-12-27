@@ -6,6 +6,7 @@ import { Word, TeacherStyle } from '../types';
 import {
   generateAudio,
   prefetchAudio,
+  isTtsQuotaCooldownActive,
   buildLocalTeacherScript,
   getVoiceConfig,
   GeneratedAudio,
@@ -128,6 +129,7 @@ export function LearningScreen({
   const [localAudioEngine, setLocalAudioEngine] = useState<AudioEngineMode>(audioEngine);
   const [isPlaying, setIsPlaying] = useState(false);
   const [loadingTarget, setLoadingTarget] = useState<'word' | 'script' | 'example' | null>(null);
+  const [ttsFallbackNotice, setTtsFallbackNotice] = useState(false);
 
   const audioSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const sourceEnvelopeRef = useRef<GainNode | null>(null);
@@ -147,18 +149,11 @@ export function LearningScreen({
 
   const word = words[currentIndex];
 
-  // Background-preload current word & example (and next word) when using AI voice
+  // Lightly preload only the current word to stay well within Gemini TTS free-tier RPM limits
   useEffect(() => {
-    if (localAudioEngine !== 'ai' || !word) return;
+    if (localAudioEngine !== 'ai' || !word || isTtsQuotaCooldownActive()) return;
     prefetchAudio(word.word, teacherStyle);
-    if (word.exampleSentence) {
-      prefetchAudio(word.exampleSentence, teacherStyle);
-    }
-    const nextWord = words[currentIndex + 1];
-    if (nextWord) {
-      prefetchAudio(nextWord.word, teacherStyle);
-    }
-  }, [currentIndex, word, words, teacherStyle, localAudioEngine]);
+  }, [currentIndex, word, teacherStyle, localAudioEngine]);
 
   const stopCurrentAudio = useCallback(() => {
     playIdRef.current += 1;
@@ -324,14 +319,21 @@ export function LearningScreen({
 
         audioSourceRef.current = source;
         sourceEnvelopeRef.current = envelopeGain;
+        setTtsFallbackNotice(false);
         setLoadingTarget(null);
         setIsPlaying(true);
         source.start(now);
       } else {
+        if (isTtsQuotaCooldownActive()) {
+          setTtsFallbackNotice(true);
+        }
         speakWithBrowserTTS(text, currentPlayId, langOverride);
       }
     } catch (error) {
       console.warn('Audio generation failed, using fallback:', error);
+      if (isTtsQuotaCooldownActive()) {
+        setTtsFallbackNotice(true);
+      }
       speakWithBrowserTTS(text, currentPlayId, langOverride);
     } finally {
       if (playIdRef.current === currentPlayId) {
@@ -381,6 +383,9 @@ export function LearningScreen({
   const toggleAudioEngine = (nextMode: AudioEngineMode) => {
     stopCurrentAudio();
     setLocalAudioEngine(nextMode);
+    if (nextMode === 'browser') {
+      setTtsFallbackNotice(false);
+    }
     onAudioEngineChange?.(nextMode);
   };
 
@@ -457,6 +462,21 @@ export function LearningScreen({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  if (!word) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full max-w-xl mx-auto p-6 text-center gap-4">
+        <p className="text-lg font-medium text-slate-600">{t('setup.errors.failed')}</p>
+        <button
+          type="button"
+          onClick={onRestart}
+          className="px-6 py-3 bg-indigo-600 text-white font-bold rounded-full hover:bg-indigo-700 transition-colors"
+        >
+          {t('learning.cancel')}
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col h-full max-w-4xl mx-auto p-4 sm:p-6">
       <div className="flex flex-wrap justify-between items-center gap-3 mb-6 sm:mb-8">
@@ -527,6 +547,15 @@ export function LearningScreen({
         </div>
       </div>
 
+      {ttsFallbackNotice && localAudioEngine === 'ai' && (
+        <div
+          role="status"
+          className="mb-4 px-4 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-xs sm:text-sm font-medium text-center"
+        >
+          {t('learning.tts_fallback_notice')}
+        </div>
+      )}
+
       <div className="flex-1 flex items-center justify-center relative min-h-0">
         <AnimatePresence mode="wait">
           <motion.div
@@ -573,10 +602,11 @@ export function LearningScreen({
               </button>
               {isPlaying && (
                 <button
+                  type="button"
                   onClick={stopCurrentAudio}
                   className="w-12 h-12 sm:w-14 sm:h-14 bg-red-50 text-red-500 rounded-full flex items-center justify-center hover:bg-red-100 transition-colors flex-shrink-0"
-                  title="Stop"
-                  aria-label="Stop"
+                  title={t('learning.stop')}
+                  aria-label={t('learning.stop')}
                 >
                   <Square className="w-5 h-5 fill-current" />
                 </button>

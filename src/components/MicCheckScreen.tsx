@@ -22,11 +22,15 @@ export function MicCheckScreen({ onComplete, onSkip, isReady = true }: Props) {
   const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const animationFrameRef = useRef<number | null>(null);
-  const detectionTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const detectionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isMountedRef = useRef(true);
+  const hasDetectedSoundRef = useRef(false);
 
   useEffect(() => {
+    isMountedRef.current = true;
     startMic();
     return () => {
+      isMountedRef.current = false;
       stopMic();
       if (detectionTimerRef.current) clearTimeout(detectionTimerRef.current);
     };
@@ -52,6 +56,10 @@ export function MicCheckScreen({ onComplete, onSkip, isReady = true }: Props) {
         audio: deviceId ? { deviceId: { exact: deviceId } } : true 
       };
       const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      if (!isMountedRef.current) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
       micStreamRef.current = stream;
       
       let audioCtx: AudioContext;
@@ -103,7 +111,8 @@ export function MicCheckScreen({ onComplete, onSkip, isReady = true }: Props) {
         const currentLevel = Math.min(100, sensitvityBoost * 1.5);
         setMicLevel(currentLevel);
 
-        if (currentLevel > 20 && !hasDetectedSound) {
+        if (currentLevel > 20 && !hasDetectedSoundRef.current) {
+          hasDetectedSoundRef.current = true;
           setHasDetectedSound(true);
         }
         
@@ -111,9 +120,10 @@ export function MicCheckScreen({ onComplete, onSkip, isReady = true }: Props) {
       };
       
       updateLevel();
-      setIsInitializing(false);
     } catch (err) {
-      handleError(err);
+      if (isMountedRef.current) {
+        handleError(err);
+      }
     }
   };
 
@@ -152,11 +162,19 @@ export function MicCheckScreen({ onComplete, onSkip, isReady = true }: Props) {
   };
 
   const stopMic = () => {
-    if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
+    if (animationFrameRef.current !== null) {
+      cancelAnimationFrame(animationFrameRef.current);
+      animationFrameRef.current = null;
+    }
+    analyserRef.current = null;
     if (micStreamRef.current) {
       micStreamRef.current.getTracks().forEach(track => track.stop());
+      micStreamRef.current = null;
     }
-    if (audioContextRef.current) audioContextRef.current.close();
+    if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
+      audioContextRef.current.close().catch(() => {});
+    }
+    audioContextRef.current = null;
   };
 
   return (
@@ -246,13 +264,18 @@ export function MicCheckScreen({ onComplete, onSkip, isReady = true }: Props) {
 
         <div className="pt-4">
           <button
+            type="button"
             onClick={() => {
               trackMicCheck({
                 status: hasDetectedSound ? 'completed' : 'skipped',
                 hasDetectedSound,
                 deviceCount: devices.length,
               });
-              onComplete();
+              if (hasDetectedSound) {
+                onComplete();
+              } else {
+                onSkip();
+              }
             }}
             disabled={(isInitializing && !errorKey) || !isReady}
             className={`w-full flex items-center justify-center gap-2 py-5 px-6 rounded-2xl font-bold text-white transition-all shadow-lg text-xl ${
@@ -284,9 +307,11 @@ export function MicCheckScreen({ onComplete, onSkip, isReady = true }: Props) {
         </div>
       </div>
       
-      <p className="mt-8 text-slate-400 text-sm">
-        {t('mic_check.skip_note')}
-      </p>
+      {!hasDetectedSound && (
+        <p className="mt-8 text-slate-400 text-sm">
+          {t('mic_check.skip_note')}
+        </p>
+      )}
     </div>
   );
 }

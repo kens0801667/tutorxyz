@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import { defineConfig, loadEnv, Plugin } from 'vite';
 import fs from 'fs';
-import { execSync } from 'child_process';
+import { execSync, execFile } from 'child_process';
 
 const packageJson = JSON.parse(fs.readFileSync('./package.json', 'utf-8'));
 const version: string = packageJson.version || '0.0.0';
@@ -53,10 +53,68 @@ function emitVersionJsonPlugin(): Plugin {
   };
 }
 
+function devTtsPcmPlugin(): Plugin {
+  return {
+    name: 'dev-tts-pcm',
+    configureServer(server) {
+      server.middlewares.use('/__dev/tts-pcm', (req, res) => {
+        const url = new URL(req.url || '/', 'http://localhost');
+        const text = (url.searchParams.get('text') || '').trim().slice(0, 200);
+        const rate = Math.max(-5, Math.min(3, parseInt(url.searchParams.get('rate') || '-1', 10) || -1));
+        if (!text) {
+          res.statusCode = 400;
+          res.end('Missing text parameter');
+          return;
+        }
+
+        const psScript = `
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Speech
+          $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $enVoice = $synth.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -like 'en-*' } | Select-Object -First 1
+          if ($enVoice) { $synth.SelectVoice($enVoice.VoiceInfo.Name) }
+          $synth.Rate = ${rate}
+          $ms = New-Object System.IO.MemoryStream
+          $fmt = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)
+          $synth.SetOutputToAudioStream($ms, $fmt)
+          $synth.Speak($env:DEV_TTS_TEXT)
+          $synth.SetOutputToNull()
+          $bytes = $ms.ToArray()
+          $synth.Dispose()
+          $ms.Dispose()
+          [Console]::Write([Convert]::ToBase64String($bytes))
+        `;
+
+        execFile(
+          'powershell.exe',
+          ['-NoProfile', '-NonInteractive', '-Command', psScript],
+          { env: { ...process.env, DEV_TTS_TEXT: text }, maxBuffer: 20 * 1024 * 1024 },
+          (err, stdout, stderr) => {
+            if (err) {
+              res.statusCode = 500;
+              res.end(`TTS synthesis failed: ${stderr || err.message}`);
+              return;
+            }
+            const pcmBuffer = Buffer.from(stdout.trim(), 'base64');
+            if (pcmBuffer.length === 0) {
+              res.statusCode = 500;
+              res.end(`TTS synthesis returned 0 bytes: ${stderr || 'empty stream'}`);
+              return;
+            }
+            res.setHeader('Content-Type', 'application/octet-stream');
+            res.setHeader('Cache-Control', 'no-store');
+            res.end(pcmBuffer);
+          }
+        );
+      });
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '');
   return {
-    plugins: [react(), tailwindcss(), emitVersionJsonPlugin()],
+    plugins: [react(), tailwindcss(), emitVersionJsonPlugin(), devTtsPcmPlugin()],
     define: {
       'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
       'import.meta.env.VITE_APP_VERSION': JSON.stringify(version),

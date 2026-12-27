@@ -20,6 +20,21 @@ const resources = {
   de: { translation: de },
 };
 
+function syncDocumentMetadata(lng: string) {
+  if (typeof document === 'undefined') return;
+  const resolved = lng || 'zh-Hant';
+  document.documentElement.lang = resolved;
+  const title = i18n.t('login.title', { lng: resolved });
+  const subtitle = i18n.t('login.subtitle', { lng: resolved });
+  if (title && subtitle) {
+    document.title = `${title} - ${subtitle}`;
+  }
+}
+
+i18n.on('languageChanged', (lng) => {
+  syncDocumentMetadata(lng);
+});
+
 i18n
   .use(LanguageDetector)
   .use(initReactI18next)
@@ -38,6 +53,8 @@ i18n
     // English vocabulary app for non-English learners: default English browsers to Traditional Chinese
     if (i18n.language.startsWith('en')) {
       i18n.changeLanguage('zh-Hant');
+    } else {
+      syncDocumentMetadata(i18n.resolvedLanguage || i18n.language);
     }
   });
 

@@ -26,8 +26,9 @@ export function ReportScreen({
 }: Props) {
   const { t } = useTranslation();
   const totalWords = words.length;
+  const writtenTotal = writtenResults.length || totalWords;
   const writtenCorrectCount = writtenResults.filter((r) => r.writtenCorrect).length;
-  const writtenScore = Math.round((writtenCorrectCount / totalWords) * 100) || 0;
+  const writtenScore = writtenTotal > 0 ? Math.round((writtenCorrectCount / writtenTotal) * 100) : 0;
 
   const validSpeaking = speakingResults.filter((r) => r.speakingScore !== undefined);
   const avgSpeakingScore =
@@ -112,7 +113,7 @@ export function ReportScreen({
           <h3 className="text-lg sm:text-2xl font-bold text-slate-500 mb-2">{t('report.written_accuracy')}</h3>
           <div className="text-5xl sm:text-7xl font-black text-blue-500">{writtenScore}%</div>
           <p className="text-sm sm:text-lg text-slate-400 mt-2">
-            {writtenCorrectCount} / {totalWords} {t('report.questions_unit')}
+            {writtenCorrectCount} / {writtenTotal} {t('report.questions_unit')}
           </p>
         </div>
       </div>

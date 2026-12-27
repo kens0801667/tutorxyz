@@ -22,13 +22,15 @@ export function VersionBadge({ className = '', showBuildTime = false }: Props) {
     };
     check();
 
-    const onFocus = () => {
-      check();
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        check();
+      }
     };
-    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       active = false;
-      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, []);
 

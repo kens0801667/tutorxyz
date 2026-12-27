@@ -13,7 +13,12 @@
     "privacy": "Datenschutz",
     "terms": "Bedingungen",
     "contact": "Support",
-    "copyright": "© 2026 tutorxyz. Alle Rechte vorbehalten."
+    "copyright": "© 2026 tutorxyz. Alle Rechte vorbehalten.",
+    "language_label": "Sprache auswählen",
+    "logging_in": "Google-Anmeldung wird geöffnet...",
+    "popup_blocked": "Das Google-Anmeldefenster konnte nicht geöffnet werden. Bitte prüfe den Popup-Blocker deines Browsers oder lade die Seite neu.",
+    "popup_closed": "Das Google-Anmeldefenster wurde geschlossen. Klicke erneut, um fortzufahren.",
+    "login_failed": "Die Google-Anmeldung ist fehlgeschlagen. Bitte versuche es erneut."
   },
   "setup": {
     "title": "KI-Vokabeltrainer",
@@ -102,7 +107,10 @@
       "example": "Beispiel",
       "explain": "Erklären",
       "stop": "Stopp"
-    }
+    },
+    "example_audio": "Beispielsatz anhören",
+    "stop": "Wiedergabe stoppen",
+    "tts_fallback_notice": "KI-Sprachkontingent vorübergehend erschöpft; automatischer Wechsel zur Browser-Stimme"
   },
   "speaking": {
     "title": "Echtzeit-Sprachtest",
@@ -148,7 +156,8 @@
     "view_report": "Bericht sehen",
     "correct": "Richtig!",
     "wrong": "Falsch",
-    "correct_is": "Die richtige Antwort ist:"
+    "correct_is": "Die richtige Antwort ist:",
+    "retry": "Test erneut erstellen"
   },
   "report": {
     "title": "Lernbericht",
@@ -273,10 +282,11 @@
       "standard_label": "Hilfsmodell (Text/Bilder)",
       "live_label": "Konversationsmodell (Gemini Live)",
       "volume_label": "Sprachlautstärke",
-      "volume_adjust_hint": "Adjust Voice Level Intensity (Intensität anpassen)",
+      "volume_adjust_hint": "Klicken oder ziehen, um die Lautstärke anzupassen",
       "auto_option": "Bestes Modell automatisch wählen (Empfohlen)",
       "auto_summary_title": "Aktuell aktive Modelle",
-      "flashcard_voice_label": "Lernkarten-Sprachmodul"
+      "flashcard_voice_label": "Lernkarten-Sprachmodul",
+      "volume_level_label": "Pegel"
     }
   },
   "mic_check": {

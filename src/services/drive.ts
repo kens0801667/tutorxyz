@@ -10,11 +10,16 @@ export function setConfigFileName(name: string) {
   localStorage.setItem('tutorxyz_config_filename', name);
 }
 
+function buildFileNameQuery(fileName: string): string {
+  const escaped = fileName.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  return encodeURIComponent(`name='${escaped}'`);
+}
+
 export async function getConfigFromDrive(accessToken: string): Promise<AppConfig | null> {
   try {
     const fileName = getConfigFileName();
     // 1. Find the file in appDataFolder
-    const searchResponse = await fetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=name='${fileName}'`, {
+    const searchResponse = await fetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${buildFileNameQuery(fileName)}`, {
       headers: {
         Authorization: `Bearer ${accessToken}`,
       },
@@ -66,12 +71,18 @@ export async function saveConfigToDrive(accessToken: string, config: AppConfig):
     setConfigFileName(fileName);
 
     // 1. Check if file exists
-    const searchResponse = await fetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=name='${fileName}'`, {
+    const searchResponse = await fetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${buildFileNameQuery(fileName)}`, {
       headers: {
         Authorization: `Bearer ${accessToken}`,
       },
     });
-    
+
+    if (searchResponse.status === 401) throw new Error('UNAUTHORIZED');
+    if (!searchResponse.ok) {
+      console.error("Failed to search config file", await searchResponse.text());
+      return false;
+    }
+
     const searchData = await searchResponse.json();
     const fileExists = searchData.files && searchData.files.length > 0;
     

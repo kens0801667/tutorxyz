@@ -13,7 +13,12 @@
     "privacy": "隱私權政策",
     "terms": "服務條款",
     "contact": "聯繫支援",
-    "copyright": "© 2026 tutorxyz. 版權所有。"
+    "copyright": "© 2026 tutorxyz. 版權所有。",
+    "language_label": "選擇顯示語言",
+    "logging_in": "正在開啟 Google 登入...",
+    "popup_blocked": "無法開啟 Google 登入視窗，請確認瀏覽器未封鎖彈出式視窗，或重新整理頁面後再試一次。",
+    "popup_closed": "您已關閉 Google 登入視窗，若要繼續學習請重新點擊登入。",
+    "login_failed": "Google 登入失敗，請稍後再試一次。"
   },
   "setup": {
     "title": "AI單字家教",
@@ -102,7 +107,10 @@
       "example": "唸例句",
       "explain": "老師講解",
       "stop": "停止"
-    }
+    },
+    "example_audio": "播放例句發音",
+    "stop": "停止播放",
+    "tts_fallback_notice": "AI 語音額度暫時受限，已自動改用瀏覽器極速發音"
   },
   "speaking": {
     "title": "即時語音口說測驗",
@@ -148,7 +156,8 @@
     "view_report": "查看成績單",
     "correct": "答對了！",
     "wrong": "答錯了",
-    "correct_is": "正確答案是："
+    "correct_is": "正確答案是：",
+    "retry": "重新產生試卷"
   },
   "report": {
     "title": "學習成果報告",
@@ -273,10 +282,11 @@
       "standard_label": "單字輔助模型 (文字/圖片處理)",
       "live_label": "即時口說模型 (Gemini Live)",
       "volume_label": "提示音量",
-      "volume_adjust_hint": "Adjust Voice Level Intensity",
+      "volume_adjust_hint": "點選或拖曳以調整語音音量",
       "auto_option": "自動選擇最佳模型（推薦）",
       "auto_summary_title": "目前實際啟用模型",
-      "flashcard_voice_label": "單字卡發音引擎"
+      "flashcard_voice_label": "單字卡發音引擎",
+      "volume_level_label": "音量"
     }
   },
   "mic_check": {

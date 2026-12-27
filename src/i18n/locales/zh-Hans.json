@@ -13,7 +13,12 @@
     "privacy": "隐私权政策",
     "terms": "服务条款",
     "contact": "联系支持",
-    "copyright": "© 2026 tutorxyz. 版权所有。"
+    "copyright": "© 2026 tutorxyz. 版权所有。",
+    "language_label": "选择显示语言",
+    "logging_in": "正在打开 Google 登录...",
+    "popup_blocked": "无法打开 Google 登录窗口，请确认浏览器未拦截弹出窗口，或刷新页面后重试。",
+    "popup_closed": "您已关闭 Google 登录窗口，如需继续学习请重新点击登录。",
+    "login_failed": "Google 登录失败，请稍后重试。"
   },
   "setup": {
     "title": "AI 单词家教",
@@ -102,7 +107,10 @@
       "example": "读例句",
       "explain": "老师讲解",
       "stop": "停止"
-    }
+    },
+    "example_audio": "播放例句发音",
+    "stop": "停止播放",
+    "tts_fallback_notice": "AI 语音额度暂时受限，已自动切换为浏览器极速发音"
   },
   "speaking": {
     "title": "实时语音口说测验",
@@ -148,7 +156,8 @@
     "view_report": "查看成绩单",
     "correct": "答对了！",
     "wrong": "答错了",
-    "correct_is": "正确答案是："
+    "correct_is": "正确答案是：",
+    "retry": "重新生成试卷"
   },
   "report": {
     "title": "学习成果报告",
@@ -273,10 +282,11 @@
       "standard_label": "单词辅助模型 (文字/图片处理)",
       "live_label": "实时口说模型 (Gemini Live)",
       "volume_label": "提示音量",
-      "volume_adjust_hint": "Adjust Voice Level Intensity",
+      "volume_adjust_hint": "点击或拖动以调整语音音量",
       "auto_option": "自动选择最佳模型（推荐）",
       "auto_summary_title": "当前实际启用模型",
-      "flashcard_voice_label": "单词卡发音引擎"
+      "flashcard_voice_label": "单词卡发音引擎",
+      "volume_level_label": "音量"
     }
   },
   "mic_check": {

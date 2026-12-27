@@ -13,7 +13,12 @@
     "privacy": "Confidentialité",
     "terms": "Conditions",
     "contact": "Support",
-    "copyright": "© 2026 tutorxyz. Tous droits réservés."
+    "copyright": "© 2026 tutorxyz. Tous droits réservés.",
+    "language_label": "Choisir la langue",
+    "logging_in": "Ouverture de la connexion Google...",
+    "popup_blocked": "Impossible d'ouvrir la fenêtre de connexion Google. Vérifiez le bloqueur de fenêtres contextuelles ou rechargez la page avant de réessayer.",
+    "popup_closed": "La fenêtre de connexion Google a été fermée. Cliquez à nouveau pour continuer.",
+    "login_failed": "Échec de la connexion avec Google. Veuillez réessayer."
   },
   "setup": {
     "title": "Tuteur de Vocabulaire IA",
@@ -102,7 +107,10 @@
       "example": "Exemple",
       "explain": "Expliquer",
       "stop": "Arrêter"
-    }
+    },
+    "example_audio": "Écouter la phrase d'exemple",
+    "stop": "Arrêter l'audio",
+    "tts_fallback_notice": "Quota vocal IA temporairement atteint ; bascule vers la voix rapide du navigateur"
   },
   "speaking": {
     "title": "Test Oral en Temps Réel",
@@ -148,7 +156,8 @@
     "view_report": "Voir rapport",
     "correct": "Correct !",
     "wrong": "Incorrect",
-    "correct_is": "La réponse correcte est :"
+    "correct_is": "La réponse correcte est :",
+    "retry": "Régénérer le test"
   },
   "report": {
     "title": "Rapport d'Apprentissage",
@@ -273,10 +282,11 @@
       "standard_label": "Modèle auxiliaire (texte/images)",
       "live_label": "Modèle de conversation (Gemini Live)",
       "volume_label": "Volume de la voix",
-      "volume_adjust_hint": "Adjust Voice Level Intensity (Ajuster l'intensité)",
+      "volume_adjust_hint": "Cliquez ou faites glisser pour régler le volume",
       "auto_option": "Sélection automatique du meilleur modèle (Recommandé)",
       "auto_summary_title": "Modèles actifs",
-      "flashcard_voice_label": "Moteur vocal des cartes"
+      "flashcard_voice_label": "Moteur vocal des cartes",
+      "volume_level_label": "Niveau"
     }
   },
   "mic_check": {

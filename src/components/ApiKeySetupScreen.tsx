@@ -26,7 +26,9 @@ interface Props {
 export function ApiKeySetupScreen({ onSave, onCancel, initialConfig }: Props) {
   const { t } = useTranslation();
   const [apiKey, setApiKey] = useState(initialConfig?.geminiApiKey || '');
-  const [calendarName, setCalendarName] = useState(initialConfig?.calendarName || '');
+  const [calendarName, setCalendarName] = useState(
+    () => initialConfig?.calendarName || t('settings.calendar_default_name')
+  );
   const [configFileName, setConfigFileName] = useState(initialConfig?.configFileName || 'tutorxyz_config.json');
   const [teacherStyle, setTeacherStyle] = useState<TeacherStyle>(initialConfig?.teacherStyle || 'enthusiastic');
 
@@ -62,12 +64,6 @@ export function ApiKeySetupScreen({ onSave, onCancel, initialConfig }: Props) {
       active = false;
     };
   }, [apiKey]);
-
-  useEffect(() => {
-    if (!calendarName && !initialConfig?.calendarName) {
-      setCalendarName(t('settings.calendar_default_name'));
-    }
-  }, [t, calendarName, initialConfig]);
 
   const handleResetCalendarName = () => {
     setCalendarName(t('settings.calendar_default_name'));
@@ -279,7 +275,9 @@ export function ApiKeySetupScreen({ onSave, onCancel, initialConfig }: Props) {
                     {t('settings.model_config.volume_label')}
                   </label>
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Level</span>
+                    <span className="text-xs font-bold text-slate-400 tracking-wider">
+                      {t('settings.model_config.volume_level_label')}
+                    </span>
                     <span className="text-sm font-black text-indigo-600 border-b-2 border-indigo-200 px-1">{volume}%</span>
                   </div>
                 </div>

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Loader2, ChevronRight, CheckCircle2, XCircle } from 'lucide-react';
+import { Loader2, ChevronRight, CheckCircle2, XCircle, AlertCircle, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Word, TestQuestion, TestResult } from '../types';
 import { generateWrittenTest } from '../services/gemini';
@@ -17,6 +17,7 @@ export function WrittenScreen({ words, onComplete, onRestart }: Props) {
   const [questions, setQuestions] = useState<TestQuestion[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
+  const [retryCount, setRetryCount] = useState(0);
   
   const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null);
   
@@ -27,19 +28,37 @@ export function WrittenScreen({ words, onComplete, onRestart }: Props) {
   const [results, setResults] = useState<Partial<TestResult>[]>([]);
 
   useEffect(() => {
+    let active = true;
+    setIsLoading(true);
+    setCurrentIndex(0);
+    setSelectedAnswer(null);
+    setTextAnswer('');
+    setIsTextAnswerSubmitted(false);
+    setIsTextAnswerCorrect(false);
+    setResults([]);
+
     const loadQuestions = async () => {
       try {
         const generated = await generateWrittenTest(words, i18n.language);
-        setQuestions(generated);
+        if (active) {
+          setQuestions(generated);
+        }
       } catch (error) {
         console.error(error);
-        alert(t('written.load_failed'));
+        if (active) {
+          setQuestions([]);
+        }
       } finally {
-        setIsLoading(false);
+        if (active) {
+          setIsLoading(false);
+        }
       }
     };
     loadQuestions();
-  }, [words]);
+    return () => {
+      active = false;
+    };
+  }, [words, i18n.language, retryCount]);
 
   const handleSelect = (index: number) => {
     if (selectedAnswer !== null) return;
@@ -113,7 +132,35 @@ export function WrittenScreen({ words, onComplete, onRestart }: Props) {
     );
   }
 
-  if (questions.length === 0) return <div>{t('written.load_failed')}</div>;
+  if (questions.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full max-w-md mx-auto p-6 text-center">
+        <div className="bg-white rounded-3xl shadow-xl p-8 w-full space-y-5 border border-red-100">
+          <div className="w-16 h-16 bg-red-50 rounded-full flex items-center justify-center mx-auto">
+            <AlertCircle className="w-8 h-8 text-red-500" />
+          </div>
+          <p className="text-lg font-bold text-slate-800">{t('written.load_failed')}</p>
+          <div className="flex flex-col gap-3">
+            <button
+              type="button"
+              onClick={() => setRetryCount((c) => c + 1)}
+              className="w-full py-3 bg-indigo-600 text-white rounded-2xl font-bold hover:bg-indigo-700 transition-colors flex items-center justify-center gap-2"
+            >
+              <RotateCcw className="w-4 h-4" />
+              {t('written.retry')}
+            </button>
+            <button
+              type="button"
+              onClick={onRestart}
+              className="w-full py-3 bg-slate-100 text-slate-700 rounded-2xl font-bold hover:bg-slate-200 transition-colors"
+            >
+              {t('written.cancel')}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const question = questions[currentIndex];
   const isAnswered = question.type === 'multiple_choice' ? selectedAnswer !== null : isTextAnswerSubmitted;
@@ -169,7 +216,8 @@ export function WrittenScreen({ words, onComplete, onRestart }: Props) {
 
               return (
                 <button
-                  key={index}
+                  type="button"
+                  key={`${currentIndex}-${index}`}
                   onClick={() => handleSelect(index)}
                   disabled={selectedAnswer !== null}
                   className={buttonClass}

@@ -455,6 +455,24 @@ function isModelNotFoundError(error: any): boolean {
   );
 }
 
+function isTransientUnavailableError(error: any): boolean {
+  const status = error?.status;
+  const msg = String(error?.message || "").toLowerCase();
+  return status === 503 || msg.includes("unavailable") || msg.includes("overloaded") || msg.includes("high demand");
+}
+
+function isQuotaExceededError(error: any): boolean {
+  const status = error?.status;
+  const msg = String(error?.message || "").toLowerCase();
+  return (
+    status === 429 ||
+    status === 402 ||
+    msg.includes("resource_exhausted") ||
+    msg.includes("quota") ||
+    msg.includes("rate limit")
+  );
+}
+
 async function generateStandardContent(
   buildRequest: (model: string) => Parameters<GoogleGenAI["models"]["generateContent"]>[0]
 ) {
@@ -467,6 +485,11 @@ async function generateStandardContent(
   try {
     return await ai.models.generateContent(buildRequest(resolvedStandardModel));
   } catch (error) {
+    if (isTransientUnavailableError(error)) {
+      console.warn(`Model "${resolvedStandardModel}" temporarily unavailable (503). Retrying once...`);
+      await new Promise((r) => setTimeout(r, 1200));
+      return await ai.models.generateContent(buildRequest(resolvedStandardModel));
+    }
     if (isModelNotFoundError(error)) {
       console.warn(`Model "${resolvedStandardModel}" failed (not found/deprecated). Re-resolving best available model...`);
       const refreshed = await listAvailableModels(undefined, true);
@@ -770,6 +793,13 @@ export function getCachedAudio(text: string, teacherStyle: TeacherStyle = "enthu
   return audioCache.get(getAudioCacheKey(cleanText, teacherStyle));
 }
 
+const TTS_QUOTA_COOLDOWN_MS = 60_000;
+let ttsQuotaCooldownUntil = 0;
+
+export function isTtsQuotaCooldownActive(): boolean {
+  return Date.now() < ttsQuotaCooldownUntil;
+}
+
 export async function generateAudio(
   text: string,
   teacherStyle: TeacherStyle = "enthusiastic"
@@ -790,6 +820,10 @@ export async function generateAudio(
   const cacheKey = getAudioCacheKey(cleanText, teacherStyle);
   const cached = audioCache.get(cacheKey);
   if (cached) return cached;
+
+  if (isTtsQuotaCooldownActive()) {
+    return undefined;
+  }
 
   const existingRequest = inFlightAudio.get(cacheKey);
   if (existingRequest) return existingRequest;
@@ -823,6 +857,9 @@ export async function generateAudio(
       if (audio) setAudioCache(cacheKey, audio);
       return audio;
     } catch (error: any) {
+      if (isQuotaExceededError(error)) {
+        ttsQuotaCooldownUntil = Date.now() + TTS_QUOTA_COOLDOWN_MS;
+      }
       if (isModelNotFoundError(error)) {
         const refreshed = await listAvailableModels(undefined, true);
         const fallback = refreshed.tts.find((m) => m !== resolvedTtsModel) || FALLBACK_TTS_MODELS[FALLBACK_TTS_MODELS.length - 1];
@@ -833,6 +870,9 @@ export async function generateAudio(
             if (retryAudio) setAudioCache(getAudioCacheKey(cleanText, teacherStyle), retryAudio);
             return retryAudio;
           } catch (retryErr) {
+            if (isQuotaExceededError(retryErr)) {
+              ttsQuotaCooldownUntil = Date.now() + TTS_QUOTA_COOLDOWN_MS;
+            }
             logApiError("Gemini", "generateAudio::fallback", retryErr, { textLen: cleanText.length, teacherStyle, model: resolvedTtsModel });
           }
         }
@@ -853,7 +893,7 @@ export async function generateAudio(
  * Silently preloads flashcard audio in the background so playback starts immediately on click.
  */
 export function prefetchAudio(text: string, teacherStyle: TeacherStyle = "enthusiastic"): void {
-  if (!text || !text.trim()) return;
+  if (!text || !text.trim() || isTtsQuotaCooldownActive()) return;
   generateAudio(text, teacherStyle).catch(() => {});
 }
 
@@ -909,8 +949,23 @@ export interface LiveSpeakingCallbacks {
   onInterrupted: () => void;
   onWordResult: (result: LiveWordResult, completedCount: number, totalCount: number) => void;
   onTestFinished: (score: number, feedback: string) => void;
+  onOutputTranscript?: (text: string) => void;
+  onInputTranscript?: (text: string) => void;
+  onTurnComplete?: () => void;
   onError?: (error: any) => void;
   onClose?: (event?: any) => void;
+}
+
+function getLocalizedLiveCueExample(lang: string, firstCue: string): string {
+  const cue = firstCue || "apple";
+  const code = lang.toLowerCase();
+  if (code.startsWith("ko")) return `첫 번째 단어는 '${cue}'입니다. 영어로 어떻게 발음하고 철자를 말하나요?`;
+  if (code.startsWith("ja")) return `1問目は「${cue}」です。英語でどう発音して、どう綴りますか？`;
+  if (code.startsWith("zh-cn") || code.startsWith("zh-hans")) return `第一题是「${cue}」，请问它的英文单词怎么读、怎么拼？`;
+  if (code.startsWith("es")) return `La primera palabra es "${cue}". ¿Cómo se pronuncia y se deletrea en inglés?`;
+  if (code.startsWith("fr")) return `Le premier mot est « ${cue} ». Comment se prononce-t-il et s'épelle-t-il en anglais ?`;
+  if (code.startsWith("de")) return `Das erste Wort ist „${cue}“. Wie spricht man es auf Englisch aus und wie buchstabiert man es?`;
+  return `第一題是『${cue}』，請問它的英文單字怎麼唸、怎麼拼？`;
 }
 
 export async function startLiveSpeakingSession(
@@ -960,16 +1015,20 @@ You give the meaning cue in ${langName}, and the student must answer in English 
 
 ABSOLUTE RULES — NEVER VIOLATE:
 1. **NEVER SAY THE TARGET ENGLISH WORD ALOUD**:
-   - When asking a question, speak ONLY in ${langName} using the ${langName} cue (e.g., "第一題是『${words[0]?.translation || ""}』，請問它的英文單字怎麼唸、怎麼拼？").
+   - When asking a question, speak ONLY in ${langName} using the ${langName} cue (e.g., "${getLocalizedLiveCueExample(lang, words[0]?.translation || "")}").
    - You are STRICTLY PROHIBITED from saying or spelling the target English word until AFTER the student has answered correctly OR failed 2 attempts (or asked to skip).
    - NEVER ask the student for the ${langName} meaning of an English word. Always test the student's **English pronunciation AND English spelling** from the ${langName} cue!
+   - NEVER switch to any other language (such as Chinese) when ${langName} is not Chinese; ALL teacher speech, praise, hints, and feedback MUST be strictly in ${langName}!
 2. **EXACT SEQUENTIAL FLOW FOR EACH WORD (#1 to #${words.length})**:
    - Step A: Say the ${langName} cue ONLY and ask the student to pronounce the English word and spell it in English letters.
    - Step B: Wait for the student to speak and evaluate BOTH their English pronunciation and English spelling:
      - If they only pronounce the English word correctly, briefly praise in ${langName} and ask them to spell out the English letters.
      - If they only spell it correctly, briefly praise in ${langName} and ask them to pronounce the English word.
      - If wrong, give a small hint in ${langName} (such as the first letter or number of letters) without saying the full word. After at most 2 failed attempts, kindly reveal the English word & spelling and move on.
-   - Step C: **MANDATORY TOOL CALL AFTER EACH WORD** — ONLY AFTER the student has attempted the current word (passed, failed 2 attempts, or skipped), IMMEDIATELY call \`recordWordResult\` for THAT single word BEFORE asking the next word. Never record multiple words at once!
+   - Step C: **MANDATORY TOOL CALL ONLY WHEN A WORD IS FINISHED** —
+     - **DO NOT** call \`recordWordResult\` if the student only pronounced the word and you are still waiting for them to spell it, OR if they made only 1 mistake and you are giving them a retry hint! Calling \`recordWordResult\` permanently closes the current word and advances to the next word.
+     - ONLY call \`recordWordResult\` when the current word is completely done (either: (1) student pronounced AND spelled it correctly -> \`passed=true\`, OR (2) student failed 2 full attempts or asked to skip -> \`passed=false\`).
+     - When the word IS done, call \`recordWordResult\` for THAT single word **BEFORE** speaking your transition or asking the next word, so you speak ONE concise transition turn immediately after receiving the tool response. Never record multiple words at once!
 3. **STRICT COMPLETION CONDITION (DO NOT FINISH EARLY AND DO NOT STALL)**:
    - You MUST test ALL ${words.length} words one by one.
    - You are STRICTLY FORBIDDEN from calling \`finishTest\` before ALL ${words.length} words have been tested and recorded via \`recordWordResult\` (any early \`finishTest\` call will be REJECTED by the system).
@@ -1016,6 +1075,18 @@ Greet the student briefly in ${langName} (1 short sentence), then IMMEDIATELY as
                 callbacks.onAudioData(base64Audio);
               }
             }
+          }
+
+          if (message.serverContent?.outputTranscription?.text) {
+            callbacks.onOutputTranscript?.(message.serverContent.outputTranscription.text);
+          }
+
+          if (message.serverContent?.inputTranscription?.text) {
+            callbacks.onInputTranscript?.(message.serverContent.inputTranscription.text);
+          }
+
+          if (message.serverContent?.turnComplete) {
+            callbacks.onTurnComplete?.();
           }
 
           if (message.serverContent?.interrupted) {
@@ -1072,10 +1143,19 @@ Greet the student briefly in ${langName} (1 short sentence), then IMMEDIATELY as
                       totalCount: words.length,
                       nextWordCue: next.translation,
                       remainingCount: remaining.length,
-                      instruction: `Word "${matchedWord}" recorded (${completedMap.size}/${words.length}). Now ask the NEXT word by saying ONLY its ${langName} cue "${next.translation}" and asking the student to pronounce and spell the English word. DO NOT say the English word aloud!`,
+                      instruction: `Word "${matchedWord}" recorded (${completedMap.size}/${words.length}). Now in ONE brief turn in ${langName}: give brief feedback for "${matchedWord}" (if not already given) and ask ONLY the next word using its ${langName} cue "${next.translation}" (DO NOT say the next English word aloud and do NOT repeat yourself).`,
                     },
                   });
                 } else {
+                  const allResults = Array.from(completedMap.values());
+                  const passedCount = allResults.filter((r) => r.passed).length;
+                  const averageScore =
+                    allResults.length > 0
+                      ? Math.round(allResults.reduce((acc, r) => acc + r.score, 0) / allResults.length)
+                      : 0;
+                  const summary = allResults
+                    .map((r) => `${r.word}:${r.passed ? "passed" : "needs_practice"}(${r.score})`)
+                    .join(", ");
                   responses.push({
                     id: call.id,
                     name: call.name,
@@ -1083,8 +1163,11 @@ Greet the student briefly in ${langName} (1 short sentence), then IMMEDIATELY as
                       status: "ALL_WORDS_COMPLETED",
                       completedCount: words.length,
                       totalCount: words.length,
+                      passedCount,
+                      averageScore,
+                      summary,
                       remainingCount: 0,
-                      instruction: `All ${words.length} words are now completed! Say a short 1-sentence congratulation in ${langName} and IMMEDIATELY call finishTest now.`,
+                      instruction: `All ${words.length} words are now completed! Actual result: ${passedCount}/${words.length} passed, average score ${averageScore}/100 (${summary}). Say a short 1-sentence accurate summary in ${langName} matching this actual result (do NOT claim all correct if passedCount < ${words.length}) and IMMEDIATELY call finishTest with score=${averageScore}.`,
                     },
                   });
                 }
@@ -1153,6 +1236,8 @@ Greet the student briefly in ${langName} (1 short sentence), then IMMEDIATELY as
       },
       config: {
         responseModalities: [Modality.AUDIO],
+        outputAudioTranscription: {},
+        inputAudioTranscription: {},
         speechConfig: {
           voiceConfig: { prebuiltVoiceConfig: { voiceName: getVoiceConfig(teacherStyle).voiceName } },
         },
@@ -1163,7 +1248,7 @@ Greet the student briefly in ${langName} (1 short sentence), then IMMEDIATELY as
               {
                 name: "recordWordResult",
                 description:
-                  "MUST be called immediately after the student finishes attempting ONE word (passed, failed 2 attempts, or skipped). Records the student's English pronunciation and spelling result for that word.",
+                  "Call ONLY when the current word is completely FINISHED (student both pronounced and spelled it correctly, OR failed 2 attempts, OR asked to skip). NEVER call this while still waiting for the student to spell the word or retry, because calling it closes the word and advances to the next word.",
                 parameters: {
                   type: Type.OBJECT,
                   properties: {

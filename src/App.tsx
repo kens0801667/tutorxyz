@@ -1,13 +1,13 @@
 import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppMode, Word, TestResult } from './types';
-import { SetupScreen } from './components/SetupScreen';
+import { SetupScreen, SetupDraft } from './components/SetupScreen';
 import { LoginScreen } from './components/LoginScreen';
 import { VersionBadge } from './components/VersionBadge';
 import type { AppConfig } from './components/ApiKeySetupScreen';
 import type { AudioEngineMode } from './components/LearningScreen';
 import type { CalendarSyncStatus } from './components/ReportScreen';
-import { BookOpen, Mic, PenTool, BarChart, LogOut, Loader2, Settings } from 'lucide-react';
+import { BookOpen, Mic, PenTool, BarChart, LogOut, Loader2, Settings, Globe } from 'lucide-react';
 import { useGoogleLogin, googleLogout } from '@react-oauth/google';
 import { getOrCreateCalendar, addTestResultToCalendar } from './services/calendar';
 import { getConfigFromDrive, saveConfigToDrive } from './services/drive';
@@ -25,11 +25,25 @@ import { saveCustomList } from './services/history';
 import {
   trackScreenView,
   trackAuthEvent,
+  trackLanguageChange,
   trackConfigSaved,
   trackLessonStart,
   trackSessionReport,
   setAnalyticsUserProperties,
 } from './services/analytics';
+
+const DEV_TOKEN_STORAGE_KEY = 'tutorxyz_dev_access_token';
+const DEV_SCOPES_STORAGE_KEY = 'tutorxyz_dev_granted_scopes';
+
+const SUPPORTED_LANGUAGES = [
+  { code: 'zh-Hant', name: '繁體中文' },
+  { code: 'zh-Hans', name: '简体中文' },
+  { code: 'ko', name: '한국어' },
+  { code: 'ja', name: '日本語' },
+  { code: 'es', name: 'Español' },
+  { code: 'fr', name: 'Français' },
+  { code: 'de', name: 'Deutsch' },
+];
 
 // Lazy-load secondary screens to keep initial bundle small and fast
 const LearningScreen = lazy(() =>
@@ -73,17 +87,66 @@ export default function App() {
   const [sessionInfo, setSessionInfo] = useState<{ topic: string; level: string } | null>(null);
   const [sessionStartTime, setSessionStartTime] = useState<Date | null>(null);
 
-  const [accessToken, setAccessToken] = useState<string | null>(null);
-  const [grantedScopes, setGrantedScopes] = useState<string>('');
+  const [accessToken, setAccessToken] = useState<string | null>(() =>
+    import.meta.env.DEV ? sessionStorage.getItem(DEV_TOKEN_STORAGE_KEY) : null
+  );
+  const [grantedScopes, setGrantedScopes] = useState<string>(() =>
+    import.meta.env.DEV ? sessionStorage.getItem(DEV_SCOPES_STORAGE_KEY) || '' : ''
+  );
   const [calendarSyncStatus, setCalendarSyncStatus] = useState<CalendarSyncStatus>('idle');
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
 
   const [isCheckingKey, setIsCheckingKey] = useState(false);
   const [showApiKeySetup, setShowApiKeySetup] = useState(false);
   const [appConfig, setAppConfig] = useState<AppConfig | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [setupDraft, setSetupDraft] = useState<SetupDraft | null>(null);
+
+  useEffect(() => {
+    if (import.meta.env.DEV && accessToken && !appConfig && !isCheckingKey && !showApiKeySetup) {
+      checkApiKey(accessToken);
+    }
+    // Only restore persisted dev session on initial mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (appConfig?.geminiApiKey) {
+      setGeminiApiKey(appConfig.geminiApiKey);
+      setGeminiModel(appConfig.geminiModel || AUTO_MODEL);
+      setGeminiLiveModel(appConfig.geminiLiveModel || AUTO_MODEL);
+    }
+  }, [appConfig]);
 
   const pendingCalendarPayloadRef = useRef<PendingCalendarPayload | null>(null);
   const pendingCalendarReauthRef = useRef<boolean>(false);
+  const oauthStateRef = useRef<string>(
+    typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 16)
+      : Math.random().toString(36).substring(2, 15)
+  );
+  const loginPopupGuardRef = useRef<{ timer: ReturnType<typeof setTimeout> | null; onBlur: (() => void) | null }>({
+    timer: null,
+    onBlur: null,
+  });
+
+  const clearLoginPopupGuard = () => {
+    if (loginPopupGuardRef.current.timer) {
+      clearTimeout(loginPopupGuardRef.current.timer);
+      loginPopupGuardRef.current.timer = null;
+    }
+    if (loginPopupGuardRef.current.onBlur) {
+      window.removeEventListener('blur', loginPopupGuardRef.current.onBlur);
+      loginPopupGuardRef.current.onBlur = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      clearLoginPopupGuard();
+    };
+  }, []);
 
   useEffect(() => {
     if (!accessToken) {
@@ -210,11 +273,15 @@ export default function App() {
 
   const login = useGoogleLogin({
     onSuccess: (response) => {
+      clearLoginPopupGuard();
+      setIsLoggingIn(false);
+      setLoginError(null);
+
       const savedState = sessionStorage.getItem('oauth_state');
-      if (response.state && response.state !== savedState) {
+      if (response.state && savedState && response.state !== savedState) {
         console.error('OAuth state mismatch! CSRF suspected.');
         trackAuthEvent('error', { reason: 'oauth_state_mismatch' });
-        alert(t('app.alerts.auth_error'));
+        setLoginError(t('app.alerts.auth_error'));
         sessionStorage.removeItem('oauth_state');
         return;
       }
@@ -226,8 +293,11 @@ export default function App() {
         has_drive_scope: scopes.includes('drive.appdata'),
       });
       setAccessToken(response.access_token);
-      localStorage.setItem('google_access_token', response.access_token);
       setGrantedScopes(scopes);
+      if (import.meta.env.DEV) {
+        sessionStorage.setItem(DEV_TOKEN_STORAGE_KEY, response.access_token);
+        sessionStorage.setItem(DEV_SCOPES_STORAGE_KEY, scopes);
+      }
 
       // If user re-authorized specifically to save a pending report to Calendar, retry without wiping state
       if (pendingCalendarReauthRef.current && pendingCalendarPayloadRef.current && appConfig) {
@@ -238,29 +308,84 @@ export default function App() {
       }
     },
     onError: () => {
+      clearLoginPopupGuard();
+      setIsLoggingIn(false);
       pendingCalendarReauthRef.current = false;
       sessionStorage.removeItem('oauth_state');
       trackAuthEvent('error', { reason: 'oauth_error' });
-      alert(t('app.alerts.login_failed'));
+      setLoginError(t('login.login_failed'));
     },
-    onNonOAuthError: () => {
+    onNonOAuthError: (err) => {
+      clearLoginPopupGuard();
+      setIsLoggingIn(false);
       pendingCalendarReauthRef.current = false;
       sessionStorage.removeItem('oauth_state');
-      trackAuthEvent('error', { reason: 'non_oauth_error' });
+      const errorType = (err as any)?.type || 'non_oauth_error';
+      trackAuthEvent('error', { reason: errorType });
+      if (errorType === 'popup_failed_to_open') {
+        setLoginError(t('login.popup_blocked'));
+      } else if (errorType === 'popup_closed') {
+        setLoginError(t('login.popup_closed'));
+      } else {
+        setLoginError(t('login.login_failed'));
+      }
     },
     scope:
       'https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/drive.appdata',
     include_granted_scopes: true,
-    state: (() => {
-      const state = Math.random().toString(36).substring(2, 15);
-      sessionStorage.setItem('oauth_state', state);
-      return state;
-    })(),
+    state: oauthStateRef.current,
   });
+
+  const triggerGoogleLogin = () => {
+    setLoginError(null);
+    sessionStorage.setItem('oauth_state', oauthStateRef.current);
+
+    const gisReady = Boolean((window as any).google?.accounts?.oauth2);
+    if (!gisReady) {
+      trackAuthEvent('error', { reason: 'gis_unavailable' });
+      setLoginError(t('login.popup_blocked'));
+      return;
+    }
+
+    setIsLoggingIn(true);
+    clearLoginPopupGuard();
+
+    const onBlur = () => {
+      clearLoginPopupGuard();
+    };
+    loginPopupGuardRef.current.onBlur = onBlur;
+    window.addEventListener('blur', onBlur);
+
+    // If the popup never opened (window never blurred and GIS did not invoke any callback), inform the user
+    loginPopupGuardRef.current.timer = setTimeout(() => {
+      clearLoginPopupGuard();
+      setIsLoggingIn(false);
+      pendingCalendarReauthRef.current = false;
+      setLoginError(t('login.popup_blocked'));
+      trackAuthEvent('error', { reason: 'popup_no_response' });
+    }, 2500);
+
+    try {
+      login();
+    } catch {
+      clearLoginPopupGuard();
+      setIsLoggingIn(false);
+      pendingCalendarReauthRef.current = false;
+      setLoginError(t('login.popup_blocked'));
+    }
+  };
 
   const handleLogout = () => {
     trackAuthEvent('logout');
+    clearLoginPopupGuard();
     googleLogout();
+    localStorage.removeItem('google_access_token');
+    if (import.meta.env.DEV) {
+      sessionStorage.removeItem(DEV_TOKEN_STORAGE_KEY);
+      sessionStorage.removeItem(DEV_SCOPES_STORAGE_KEY);
+    }
+    setIsLoggingIn(false);
+    setLoginError(null);
     setAccessToken(null);
     setAppConfig(null);
     setShowApiKeySetup(false);
@@ -272,7 +397,7 @@ export default function App() {
 
     if (!checkScope('https://www.googleapis.com/auth/drive.appdata')) {
       const confirm = window.confirm(t('app.alerts.drive_auth_confirm'));
-      if (confirm) login();
+      if (confirm) triggerGoogleLogin();
       return;
     }
 
@@ -313,6 +438,15 @@ export default function App() {
   };
 
   const handleStart = async (config: any) => {
+    setSetupDraft({
+      inputMode: config.inputMode,
+      topic: config.topic,
+      level: config.level,
+      count: config.count,
+      customText: config.customText || '',
+      selectedImage: config.selectedImage || null,
+      imagePreview: config.imagePreview || null,
+    });
     setMode('micCheck');
     setIsGenerating(true);
 
@@ -348,7 +482,12 @@ export default function App() {
         finalLevel = t('setup.custom_list_label');
       }
 
+      if (generatedWords.length === 0) {
+        throw new Error('NO_WORDS_DETECTED');
+      }
+
       setWords(generatedWords);
+      setSetupDraft(null);
       setSessionInfo({ topic: finalTopic, level: finalLevel });
       setSessionStartTime(new Date());
       setCalendarSyncStatus('idle');
@@ -447,8 +586,9 @@ export default function App() {
     setMode('report');
 
     const totalWords = words.length;
+    const writtenTotal = results.length || totalWords;
     const writtenCorrectCount = results.filter((r) => r.writtenCorrect).length;
-    const writtenScore = Math.round((writtenCorrectCount / totalWords) * 100) || 0;
+    const writtenScore = writtenTotal > 0 ? Math.round((writtenCorrectCount / writtenTotal) * 100) : 0;
 
     const validSpeaking = speakingResults.filter((r) => r.speakingScore !== undefined);
     const avgSpeakingScore =
@@ -504,7 +644,7 @@ export default function App() {
 
     if (requireReauth) {
       pendingCalendarReauthRef.current = true;
-      login();
+      triggerGoogleLogin();
     } else {
       syncReportToCalendar(payload);
     }
@@ -516,6 +656,7 @@ export default function App() {
     setWrittenResults([]);
     setSessionInfo(null);
     setSessionStartTime(null);
+    setSetupDraft(null);
     setCalendarSyncStatus('idle');
     pendingCalendarPayloadRef.current = null;
     pendingCalendarReauthRef.current = false;
@@ -540,9 +681,11 @@ export default function App() {
   if (!accessToken) {
     return (
       <LoginScreen
+        isLoggingIn={isLoggingIn}
+        loginError={loginError}
         onLogin={() => {
           trackAuthEvent('attempt');
-          login();
+          triggerGoogleLogin();
         }}
       />
     );
@@ -575,51 +718,78 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-100 font-sans flex flex-col">
-      <header className="bg-white shadow-sm px-4 py-3 md:px-8 md:py-4 flex justify-between items-center overflow-x-auto">
-        <div className="flex items-center gap-2 md:gap-12 min-w-max pr-4">
-          {steps.map((step, index) => {
-            const isActive = mode === step.id || (mode === 'micCheck' && step.id === 'setup');
-            const currentIndex = steps.findIndex((s) => s.id === (mode === 'micCheck' ? 'setup' : mode));
-            const isPast = currentIndex > index;
-            const Icon = step.icon;
+      <header className="bg-white shadow-sm px-3 py-3 md:px-6 md:py-3.5 flex justify-between items-center gap-3">
+        <div className="flex-1 min-w-0 overflow-x-auto">
+          <div className="flex items-center gap-2 md:gap-3 lg:gap-5 min-w-max pr-2">
+            {steps.map((step, index) => {
+              const isActive = mode === step.id || (mode === 'micCheck' && step.id === 'setup');
+              const currentIndex = steps.findIndex((s) => s.id === (mode === 'micCheck' ? 'setup' : mode));
+              const isPast = currentIndex > index;
+              const Icon = step.icon;
 
-            return (
-              <div key={step.id} className="flex items-center gap-2 md:gap-3">
-                <div
-                  className={`flex items-center justify-center w-10 h-10 md:w-12 md:h-12 rounded-full transition-colors shrink-0 ${
-                    isActive
-                      ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-200'
-                      : isPast
-                        ? 'bg-indigo-100 text-indigo-600'
-                        : 'bg-slate-100 text-slate-400'
-                  }`}
-                >
-                  <Icon className="w-5 h-5 md:w-6 md:h-6" />
-                </div>
-                <span
-                  className={`hidden md:block font-bold text-lg ${
-                    isActive ? 'text-indigo-900' : isPast ? 'text-indigo-600' : 'text-slate-400'
-                  }`}
-                >
-                  {step.label}
-                </span>
-                {index < steps.length - 1 && (
+              return (
+                <div key={step.id} className="flex items-center gap-1.5 md:gap-2">
                   <div
-                    className={`hidden md:block w-12 h-1 rounded-full ml-2 md:ml-4 ${
-                      isPast ? 'bg-indigo-200' : 'bg-slate-200'
+                    className={`flex items-center justify-center w-9 h-9 md:w-10 md:h-10 rounded-full transition-colors shrink-0 ${
+                      isActive
+                        ? 'bg-indigo-600 text-white shadow-md shadow-indigo-200'
+                        : isPast
+                          ? 'bg-indigo-100 text-indigo-600'
+                          : 'bg-slate-100 text-slate-400'
                     }`}
-                  />
-                )}
-              </div>
-            );
-          })}
+                  >
+                    <Icon className="w-4 h-4 md:w-5 md:h-5" />
+                  </div>
+                  <span
+                    className={`hidden md:block font-bold text-sm lg:text-base whitespace-nowrap ${
+                      isActive ? 'text-indigo-900' : isPast ? 'text-indigo-600' : 'text-slate-400'
+                    }`}
+                  >
+                    {step.label}
+                  </span>
+                  {index < steps.length - 1 && (
+                    <div
+                      className={`hidden lg:block w-6 xl:w-10 h-1 rounded-full ml-1 lg:ml-2 ${
+                        isPast ? 'bg-indigo-200' : 'bg-slate-200'
+                      }`}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
 
-        <div className="shrink-0 ml-2">
-          <div className="flex items-center gap-2 md:gap-4">
+        <div className="shrink-0">
+          <div className="flex items-center gap-1.5 md:gap-2">
+            <div className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-50 rounded-full border border-slate-200 text-slate-600 text-xs sm:text-sm font-medium">
+              <Globe className="w-4 h-4 text-slate-400 shrink-0" />
+              <select
+                id="header-language-selector"
+                aria-label={t('login.language_label')}
+                value={
+                  SUPPORTED_LANGUAGES.some((l) => l.code === (i18n.resolvedLanguage || i18n.language))
+                    ? i18n.resolvedLanguage || i18n.language
+                    : 'zh-Hant'
+                }
+                onChange={(e) => {
+                  const nextLang = e.target.value;
+                  i18n.changeLanguage(nextLang);
+                  trackLanguageChange(nextLang, mode);
+                }}
+                className="bg-transparent border-none outline-none cursor-pointer pr-1"
+              >
+                {SUPPORTED_LANGUAGES.map((lang) => (
+                  <option key={lang.code} value={lang.code}>
+                    {lang.name}
+                  </option>
+                ))}
+              </select>
+            </div>
             <button
+              type="button"
               onClick={() => setShowApiKeySetup(true)}
-              className="flex items-center gap-2 px-3 py-2 md:px-4 md:py-2 text-slate-600 hover:bg-slate-100 rounded-full transition-colors"
+              className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-full transition-colors whitespace-nowrap"
               title={t('app.nav.settings')}
               aria-label={t('app.nav.settings')}
             >
@@ -627,8 +797,9 @@ export default function App() {
               <span className="hidden sm:block">{t('app.nav.settings')}</span>
             </button>
             <button
+              type="button"
               onClick={handleLogout}
-              className="flex items-center gap-2 px-3 py-2 md:px-4 md:py-2 text-slate-600 hover:bg-slate-100 rounded-full transition-colors"
+              className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-full transition-colors whitespace-nowrap"
               aria-label={t('app.nav.logout')}
             >
               <LogOut className="w-5 h-5" />
@@ -640,7 +811,9 @@ export default function App() {
 
       <main className="flex-1 overflow-hidden relative">
         <Suspense fallback={screenFallback}>
-          {mode === 'setup' && <SetupScreen onStart={handleStart} onHistoryStart={handleHistoricalStart} />}
+          {mode === 'setup' && (
+            <SetupScreen onStart={handleStart} onHistoryStart={handleHistoricalStart} initialDraft={setupDraft} />
+          )}
           {mode === 'micCheck' && (
             <MicCheckScreen
               onComplete={handleMicCheckComplete}

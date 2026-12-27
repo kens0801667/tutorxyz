@@ -1,14 +1,16 @@
 import React from 'react';
-import { BookOpen, LogIn, Calendar, HardDrive, Globe } from 'lucide-react';
+import { BookOpen, LogIn, Calendar, HardDrive, Globe, Loader2, AlertCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { trackLanguageChange } from '../services/analytics';
 import { VersionBadge } from './VersionBadge';
 
 interface Props {
   onLogin: () => void;
+  isLoggingIn?: boolean;
+  loginError?: string | null;
 }
 
-export function LoginScreen({ onLogin }: Props) {
+export function LoginScreen({ onLogin, isLoggingIn = false, loginError = null }: Props) {
   const { t, i18n } = useTranslation();
 
   const languages = [
@@ -20,6 +22,10 @@ export function LoginScreen({ onLogin }: Props) {
     { code: 'fr', name: 'Français' },
     { code: 'de', name: 'Deutsch' },
   ];
+
+  const activeLanguage = languages.some((lang) => lang.code === (i18n.resolvedLanguage || i18n.language))
+    ? (i18n.resolvedLanguage || i18n.language)
+    : 'zh-Hant';
 
   const handleLanguageChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const newLang = e.target.value;
@@ -34,9 +40,11 @@ export function LoginScreen({ onLogin }: Props) {
         <div className="relative inline-flex items-center gap-2 px-3 py-1.5 bg-white rounded-full shadow-sm border border-slate-200 text-slate-600 hover:border-indigo-300 transition-all text-sm font-medium group">
           <Globe className="w-4 h-4 text-slate-400 group-hover:text-indigo-500 transition-colors" />
           <select
-            value={i18n.language}
+            id="language-selector"
+            aria-label={t('login.language_label')}
+            value={activeLanguage}
             onChange={handleLanguageChange}
-            className="bg-transparent border-none outline-none cursor-pointer pr-1 py-0.5 appearance-none min-w-[100px]"
+            className="bg-transparent border-none outline-none cursor-pointer pr-1 py-0.5 min-w-[96px]"
           >
             {languages.map((lang) => (
               <option key={lang.code} value={lang.code}>
@@ -44,11 +52,6 @@ export function LoginScreen({ onLogin }: Props) {
               </option>
             ))}
           </select>
-          <div className="pointer-events-none absolute right-3 flex items-center">
-            <svg className="h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
-          </div>
         </div>
       </div>
 
@@ -94,16 +97,27 @@ export function LoginScreen({ onLogin }: Props) {
             </div>
           </div>
 
-          <div className="pt-4">
-            <button 
+          <div className="pt-4 space-y-4">
+            {loginError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 text-left px-4 py-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-sm"
+              >
+                <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                <span>{loginError}</span>
+              </div>
+            )}
+            <button
+              type="button"
               onClick={onLogin}
-              className="inline-flex items-center justify-center gap-3 px-10 py-4 bg-indigo-600 text-white font-bold text-xl rounded-full hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-200 hover:shadow-xl hover:shadow-indigo-300 hover:-translate-y-1 w-full sm:w-auto"
-              aria-label={t('login.cta_button')}
+              disabled={isLoggingIn}
+              className="inline-flex items-center justify-center gap-3 px-10 py-4 bg-indigo-600 text-white font-bold text-xl rounded-full hover:bg-indigo-700 disabled:opacity-70 disabled:cursor-wait transition-all shadow-lg shadow-indigo-200 hover:shadow-xl hover:shadow-indigo-300 hover:-translate-y-1 disabled:hover:translate-y-0 w-full sm:w-auto cursor-pointer"
+              aria-label={isLoggingIn ? t('login.logging_in') : t('login.cta_button')}
             >
-              <LogIn className="w-6 h-6" />
-              {t('login.cta_button')}
+              {isLoggingIn ? <Loader2 className="w-6 h-6 animate-spin" /> : <LogIn className="w-6 h-6" />}
+              {isLoggingIn ? t('login.logging_in') : t('login.cta_button')}
             </button>
-            <p className="text-slate-400 text-xs mt-4">
+            <p className="text-slate-400 text-xs">
               {t('login.agreement')}
             </p>
           </div>

@@ -13,7 +13,12 @@
     "privacy": "プライバシーポリシー",
     "terms": "利用規約",
     "contact": "サポートにお問い合わせ",
-    "copyright": "© 2026 tutorxyz. All rights reserved."
+    "copyright": "© 2026 tutorxyz. All rights reserved.",
+    "language_label": "表示言語を選択",
+    "logging_in": "Google ログインを開いています...",
+    "popup_blocked": "Google ログインのポップアップを開けませんでした。ブラウザのポップアップブロックを確認するか、ページを再読み込みして再試行してください。",
+    "popup_closed": "Google ログイン画面が閉じられました。学習を続けるには再度ログインしてください。",
+    "login_failed": "Google ログインに失敗しました。もう一度お試しください。"
   },
   "setup": {
     "title": "AI 英単語チューター",
@@ -102,7 +107,10 @@
       "example": "例文再生",
       "explain": "先生解説",
       "stop": "停止"
-    }
+    },
+    "example_audio": "例文の音声を再生",
+    "stop": "再生を停止",
+    "tts_fallback_notice": "AI 音声の利用上限に達したため、ブラウザの高速音声に自動切替しました"
   },
   "speaking": {
     "title": "リアルタイム音声テスト",
@@ -148,7 +156,8 @@
     "view_report": "レポートを見る",
     "correct": "正解です！",
     "wrong": "不正解です",
-    "correct_is": "正解は："
+    "correct_is": "正解は：",
+    "retry": "テストを再生成"
   },
   "report": {
     "title": "学習成果レポート",
@@ -273,10 +282,11 @@
       "standard_label": "単語補助モデル (テキスト/画像処理)",
       "live_label": "リアルタイム会話モデル (Gemini Live)",
       "volume_label": "音声音量",
-      "volume_adjust_hint": "音量の強弱を調整 (Adjust Voice Level Intensity)",
+      "volume_adjust_hint": "クリックまたはドラッグで音量を調整",
       "auto_option": "最適モデルを自動選択（推奨）",
       "auto_summary_title": "現在使用中のモデル",
-      "flashcard_voice_label": "単語カード音声エンジン"
+      "flashcard_voice_label": "単語カード音声エンジン",
+      "volume_level_label": "音量"
     }
   },
   "mic_check": {

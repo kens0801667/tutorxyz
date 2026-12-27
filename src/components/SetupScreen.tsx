@@ -5,55 +5,73 @@ import { Word } from '../types';
 import { HistoryTab } from './HistoryTab';
 import { trackEvent } from '../services/analytics';
 
+export interface SetupDraft {
+  inputMode: 'topic' | 'image' | 'text' | 'history';
+  topic: string;
+  level: string;
+  count: number;
+  customText: string;
+  selectedImage: File | null;
+  imagePreview: string | null;
+}
+
 interface Props {
   onStart: (config: any) => void;
   onHistoryStart: (words: Word[], topic: string, level: string) => void;
+  initialDraft?: SetupDraft | null;
 }
 
-export function SetupScreen({ onStart, onHistoryStart }: Props) {
+export function SetupScreen({ onStart, onHistoryStart, initialDraft }: Props) {
   const { t, i18n } = useTranslation();
-  const [inputMode, setInputMode] = useState<'topic' | 'image' | 'text' | 'history'>('topic');
+  const [inputMode, setInputMode] = useState<'topic' | 'image' | 'text' | 'history'>(
+    initialDraft?.inputMode || 'topic'
+  );
   const [topic, setTopic] = useState(() => {
+    if (initialDraft?.topic !== undefined) return initialDraft.topic;
     const saved = localStorage.getItem('last_topic');
-    return saved !== null ? saved : '';
+    return saved !== null ? saved : t('setup.defaults.topic');
   });
   const [level, setLevel] = useState(() => {
+    if (initialDraft?.level !== undefined) return initialDraft.level;
     const saved = localStorage.getItem('last_level');
-    return saved !== null ? saved : '';
+    return saved !== null ? saved : t('setup.defaults.level');
   });
   const [count, setCount] = useState(() => {
+    if (initialDraft?.count !== undefined) return Math.min(20, Math.max(3, initialDraft.count));
     const saved = localStorage.getItem('last_count');
-    return saved !== null ? parseInt(saved, 10) : 10;
+    const parsed = saved !== null ? parseInt(saved, 10) : 10;
+    return Number.isNaN(parsed) ? 10 : Math.min(20, Math.max(3, parsed));
   });
-  const [customText, setCustomText] = useState('');
-  
-  const [selectedImage, setSelectedImage] = useState<File | null>(null);
-  const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [customText, setCustomText] = useState(initialDraft?.customText || '');
+
+  const hasEditedTopicRef = useRef(
+    initialDraft?.topic !== undefined || localStorage.getItem('last_topic') !== null
+  );
+  const hasEditedLevelRef = useRef(
+    initialDraft?.level !== undefined || localStorage.getItem('last_level') !== null
+  );
+
+  const [selectedImage, setSelectedImage] = useState<File | null>(initialDraft?.selectedImage || null);
+  const [imagePreview, setImagePreview] = useState<string | null>(initialDraft?.imagePreview || null);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
-  
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const isMountedRef = useRef(true);
 
   useEffect(() => {
-    if (!localStorage.getItem('last_topic') && !topic) {
+    if (!hasEditedTopicRef.current) {
       setTopic(t('setup.defaults.topic'));
     }
-    if (!localStorage.getItem('last_level') && !level) {
-      setLevel(t('setup.defaults.level'));
-    }
-  }, [t, topic, level]);
-
-  useEffect(() => {
-    if (!localStorage.getItem('last_topic') && !topic) {
-      setTopic(t('setup.defaults.topic'));
-    }
-    if (!localStorage.getItem('last_level') && !level) {
+    if (!hasEditedLevelRef.current) {
       setLevel(t('setup.defaults.level'));
     }
   }, [i18n.language, t]);
 
   const handleResetAll = () => {
+    hasEditedLevelRef.current = false;
+    hasEditedTopicRef.current = false;
     setLevel(t('setup.defaults.level'));
     setTopic(t('setup.defaults.topic'));
     localStorage.removeItem('last_level');
@@ -61,10 +79,18 @@ export function SetupScreen({ onStart, onHistoryStart }: Props) {
   };
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       stopCamera();
     };
   }, []);
+
+  useEffect(() => {
+    if (isCameraOpen && videoRef.current && streamRef.current) {
+      videoRef.current.srcObject = streamRef.current;
+    }
+  }, [isCameraOpen]);
 
   const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -89,13 +115,12 @@ export function SetupScreen({ onStart, onHistoryStart }: Props) {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'environment' }
       });
-      setIsCameraOpen(true);
-      setTimeout(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-        }
-      }, 100);
+      if (!isMountedRef.current) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
       streamRef.current = stream;
+      setIsCameraOpen(true);
     } catch (err) {
       console.error("Error accessing camera:", err);
       alert(t('setup.errors.camera_denied'));
@@ -166,12 +191,14 @@ export function SetupScreen({ onStart, onHistoryStart }: Props) {
         <div className="flex p-1 bg-slate-100 rounded-xl overflow-x-auto">
           {(['topic', 'image', 'text', 'history'] as const).map((mode) => (
             <button
+              type="button"
               key={mode}
               onClick={() => {
                 setInputMode(mode);
                 trackEvent('setup_tab_selected', { input_mode: mode });
               }}
-              className={`flex-1 py-3 px-2 text-sm sm:text-base font-medium rounded-lg transition-all whitespace-nowrap flex items-center justify-center gap-1 ${
+              aria-pressed={inputMode === mode}
+              className={`flex-1 py-3 px-2 text-sm sm:text-base font-medium rounded-lg transition-all whitespace-nowrap flex items-center justify-center gap-1 cursor-pointer ${
                 inputMode === mode 
                   ? 'bg-white text-indigo-600 shadow-sm' 
                   : 'text-slate-500 hover:text-slate-700'
@@ -204,7 +231,10 @@ export function SetupScreen({ onStart, onHistoryStart }: Props) {
                 <input 
                   type="text" 
                   value={level}
-                  onChange={(e) => setLevel(e.target.value)}
+                  onChange={(e) => {
+                    hasEditedLevelRef.current = true;
+                    setLevel(e.target.value);
+                  }}
                   className="w-full text-xl p-4 border-2 border-slate-200 rounded-2xl focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 outline-none transition-all bg-white"
                   placeholder={t('setup.level_placeholder')}
                 />
@@ -215,7 +245,10 @@ export function SetupScreen({ onStart, onHistoryStart }: Props) {
                 <input 
                   type="text" 
                   value={topic}
-                  onChange={(e) => setTopic(e.target.value)}
+                  onChange={(e) => {
+                    hasEditedTopicRef.current = true;
+                    setTopic(e.target.value);
+                  }}
                   className="w-full text-xl p-4 border-2 border-slate-200 rounded-2xl focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 outline-none transition-all"
                   placeholder={t('setup.topic_placeholder')}
                 />
@@ -339,9 +372,15 @@ export function SetupScreen({ onStart, onHistoryStart }: Props) {
         </div>
 
         {inputMode !== 'history' && (
-          <button 
+          <button
+            type="button"
             onClick={handleStart}
-            className="w-full py-5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:text-slate-500 text-white text-2xl font-bold rounded-2xl shadow-lg shadow-indigo-200 transition-all flex items-center justify-center gap-3 active:scale-[0.98]"
+            disabled={
+              (inputMode === 'topic' && !topic.trim()) ||
+              (inputMode === 'image' && (!selectedImage || !imagePreview)) ||
+              (inputMode === 'text' && !customText.trim())
+            }
+            className="w-full py-5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-2xl font-bold rounded-2xl shadow-lg shadow-indigo-200 transition-all flex items-center justify-center gap-3 active:scale-[0.98]"
           >
             {t('setup.start_button')}
           </button>

@@ -13,7 +13,12 @@
     "privacy": "개인정보 처리방침",
     "terms": "서비스 약관",
     "contact": "지원 문의",
-    "copyright": "© 2026 tutorxyz. 모든 권리 보유."
+    "copyright": "© 2026 tutorxyz. 모든 권리 보유.",
+    "language_label": "표시 언어 선택",
+    "logging_in": "Google 로그인 여는 중...",
+    "popup_blocked": "Google 로그인 팝업을 열 수 없습니다. 브라우저의 팝업 차단을 해제하거나 새로고침 후 다시 시도해 주세요.",
+    "popup_closed": "Google 로그인 창이 닫혔습니다. 학습을 계속하려면 다시 로그인해 주세요.",
+    "login_failed": "Google 로그인에 실패했습니다. 잠시 후 다시 시도해 주세요."
   },
   "setup": {
     "title": "AI 단어 튜터",
@@ -102,7 +107,10 @@
       "example": "예문 듣기",
       "explain": "선생님 설명",
       "stop": "정지"
-    }
+    },
+    "example_audio": "예문 발음 듣기",
+    "stop": "재생 중지",
+    "tts_fallback_notice": "AI 음성 할당량이 일시적으로 제한되어 브라우저 빠른 음성으로 전환되었습니다"
   },
   "speaking": {
     "title": "실시간 음성 말하기 테스트",
@@ -148,7 +156,8 @@
     "view_report": "성적표 보기",
     "correct": "정답입니다!",
     "wrong": "틀렸습니다",
-    "correct_is": "정답은: "
+    "correct_is": "정답은: ",
+    "retry": "시험지 다시 생성"
   },
   "report": {
     "title": "학습 성과 보고서",
@@ -273,10 +282,11 @@
       "standard_label": "단어 도우미 모델 (텍스트/이미지 처리)",
       "live_label": "실시간 회화 모델 (Gemini Live)",
       "volume_label": "음성 음량",
-      "volume_adjust_hint": "음성 강도 조절 (Adjust Voice Level Intensity)",
+      "volume_adjust_hint": "클릭하거나 드래그하여 음성 크기를 조절하세요",
       "auto_option": "최적 모델 자동 선택 (추천)",
       "auto_summary_title": "현재 적용된 모델",
-      "flashcard_voice_label": "단어 카드 발음 엔진"
+      "flashcard_voice_label": "단어 카드 발음 엔진",
+      "volume_level_label": "음량"
     }
   },
   "mic_check": {
