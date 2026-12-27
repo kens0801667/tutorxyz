@@ -1,6 +1,137 @@
 @import "tailwindcss";
 
+:root {
+  --tutor-bg: #FCF8FF;
+  --tutor-surface: #FFFFFF;
+  --tutor-surface-low: #F5F2FF;
+  --tutor-surface-container: #F0ECF9;
+  --tutor-ink: #1B1B24;
+  --tutor-ink-muted: #464555;
+  --tutor-outline: #C7C4D8;
+  --tutor-primary: #3525CD;
+  --tutor-primary-hover: #4F46E5;
+  --tutor-primary-tint: #F2EFFF;
+  --tutor-amber: #FE932C;
+  --tutor-amber-surface: #FFEDE3;
+  --tutor-amber-ink: #6E3900;
+  --tutor-emerald: #006E4C;
+  --tutor-emerald-surface: #BEFFDC;
+  --tutor-emerald-ink: #003825;
+}
+
 body {
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-family: 'Rubik', 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+  background-color: var(--tutor-bg);
+  color: var(--tutor-ink);
   -webkit-tap-highlight-color: transparent;
+}
+
+.font-display {
+  font-family: 'Plus Jakarta Sans', 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+}
+
+.font-code {
+  font-family: 'Source Code Pro', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Warm Tactile EdTech (A+B Hybrid) elevation & tactile button utilities */
+.card-edtech {
+  background-color: var(--tutor-surface);
+  border: 1px solid #E3E0F4;
+  box-shadow: 0 12px 32px -8px rgba(53, 37, 205, 0.08);
+}
+
+.btn-tactile-primary {
+  background-color: #4338CA;
+  color: #FFFFFF;
+  border-bottom: 4px solid #2B1EA8;
+  box-shadow: 0 8px 20px -6px rgba(53, 37, 205, 0.35);
+  transition: transform 90ms cubic-bezier(0.2, 0, 0, 1), background-color 120ms ease-out, box-shadow 120ms ease-out;
+}
+
+.btn-tactile-primary:hover:not(:disabled) {
+  background-color: #3525CD;
+  box-shadow: 0 10px 24px -6px rgba(53, 37, 205, 0.42);
+}
+
+.btn-tactile-primary:active:not(:disabled) {
+  transform: translateY(2px);
+  border-bottom-width: 2px;
+}
+
+.btn-tactile-emerald {
+  background-color: #059669;
+  color: #FFFFFF;
+  border-bottom: 4px solid #047857;
+  box-shadow: 0 8px 20px -6px rgba(5, 150, 105, 0.32);
+  transition: transform 90ms cubic-bezier(0.2, 0, 0, 1), background-color 120ms ease-out;
+}
+
+.btn-tactile-emerald:hover:not(:disabled) {
+  background-color: #047857;
+}
+
+.btn-tactile-emerald:active:not(:disabled) {
+  transform: translateY(2px);
+  border-bottom-width: 2px;
+}
+
+.btn-tactile-soft-indigo {
+  background-color: #F2EFFF;
+  color: #3525CD;
+  border: 1px solid #D5CEFF;
+  border-bottom: 3px solid #C2B8FF;
+  transition: transform 90ms cubic-bezier(0.2, 0, 0, 1), background-color 120ms ease-out;
+}
+
+.btn-tactile-soft-indigo:hover:not(:disabled) {
+  background-color: #E7E1FF;
+}
+
+.btn-tactile-soft-indigo:active:not(:disabled) {
+  transform: translateY(1.5px);
+}
+
+.btn-tactile-soft-amber {
+  background-color: #FFF4EC;
+  color: #7C3F00;
+  border: 1px solid #FFD7B8;
+  border-bottom: 3px solid #FBC599;
+  transition: transform 90ms cubic-bezier(0.2, 0, 0, 1), background-color 120ms ease-out;
+}
+
+.btn-tactile-soft-amber:hover:not(:disabled) {
+  background-color: #FFEDE0;
+}
+
+.btn-tactile-soft-amber:active:not(:disabled) {
+  transform: translateY(1.5px);
+}
+
+.btn-tactile-outline {
+  background-color: #FFFFFF;
+  color: #3525CD;
+  border: 1.5px solid #C7C4D8;
+  border-bottom: 3px solid #B5B1CC;
+  transition: transform 90ms cubic-bezier(0.2, 0, 0, 1), background-color 120ms ease-out, border-color 120ms ease-out;
+}
+
+.btn-tactile-outline:hover:not(:disabled) {
+  background-color: #F5F2FF;
+  border-color: #9A93E6;
+}
+
+.btn-tactile-outline:active:not(:disabled) {
+  transform: translateY(1.5px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-tactile-primary,
+  .btn-tactile-emerald,
+  .btn-tactile-soft-indigo,
+  .btn-tactile-soft-amber,
+  .btn-tactile-outline {
+    transition: none;
+  }
 }

@@ -18,7 +18,13 @@
     "logging_in": "正在打开 Google 登录...",
     "popup_blocked": "无法打开 Google 登录窗口，请确认浏览器未拦截弹出窗口，或刷新页面后重试。",
     "popup_closed": "您已关闭 Google 登录窗口，如需继续学习请重新点击登录。",
-    "login_failed": "Google 登录失败，请稍后重试。"
+    "login_failed": "Google 登录失败，请稍后重试。",
+    "badge_audience": "小学至初中专属 · 支持 7 国语言界面",
+    "badge_daily": "每天 5 分钟轻松开口",
+    "preview_title": "Teacher Gemini 陪学预览",
+    "preview_streak": "AI 实时语音互动",
+    "preview_ai_badge": "AI 实时语音",
+    "no_signup_hint": "无需繁琐注册 · 支持电脑与平板手机同步学习"
   },
   "setup": {
     "title": "AI 单词家教",
@@ -85,7 +91,19 @@
       "save": "保存",
       "saving": "保存中...",
       "back": "返回"
-    }
+    },
+    "greeting": "准备好开始今天的单词课了吗？",
+    "est_minutes": "约 {{minutes}} 分钟",
+    "quick_picks_label": "快速选择热门主题",
+    "quick_topics": [
+      "校园生活与文具",
+      "动物世界",
+      "美食与点餐",
+      "旅游交通"
+    ],
+    "photo_hint": "拍下课本或试卷上的单词表，AI 会自动识别英文与中文释义。",
+    "text_hint": "每行输入一个单词，可附中文翻译（例如：library 图书馆）。",
+    "image_required_hint": "请先拍摄或上传一张清晰的单词表照片"
   },
   "learning": {
     "title": "单词学习",
@@ -110,7 +128,9 @@
     },
     "example_audio": "播放例句发音",
     "stop": "停止播放",
-    "tts_fallback_notice": "AI 语音额度暂时受限，已自动切换为浏览器极速发音"
+    "tts_fallback_notice": "AI 语音额度暂时受限，已自动切换为浏览器极速发音",
+    "teacher_tip": "跟着读一读「{{word}}」，注意每个音节的发音哦！",
+    "listen_example": "读例句"
   },
   "speaking": {
     "title": "实时语音口说测验",
@@ -143,7 +163,13 @@
       "sent_repeat": "已请老师再念一次题目...",
       "sent_hint": "已请老师提供拼写提示...",
       "sent_skip": "已请老师跳过并进入下一题..."
-    }
+    },
+    "your_turn": "轮到你说啦！",
+    "teacher_turn": "Teacher Gemini 出题中…",
+    "prompt_title": "请说出「{{meaning}}」的英文并逐字拼出",
+    "letters_count": "{{count}} 个字母",
+    "finished_encouragement": "你的发音越来越自然啦！接下来只要完成笔试小测验，就能解锁今天的学习报告！",
+    "word_needs_practice": "可再加强"
   },
   "written": {
     "title": "笔试测验",
@@ -157,7 +183,12 @@
     "correct": "答对了！",
     "wrong": "答错了",
     "correct_is": "正确答案是：",
-    "retry": "重新生成试卷"
+    "retry": "重新生成试卷",
+    "type_mc": "单选题",
+    "type_fill": "填空题",
+    "read_aloud": "朗读题目",
+    "letters_hint": "提示：{{count}} 个字母",
+    "keyboard_hint": "支持键盘 1–4 快速作答 · Enter 进入下一题"
   },
   "report": {
     "title": "学习成果报告",
@@ -182,7 +213,20 @@
       "failed": "同步至 Google 日历失败，您的成绩单已保留，可点击重试。",
       "reauth_button": "重新授权并补存至日历",
       "retry_button": "重试同步至日历"
-    }
+    },
+    "hero_congrats": "太棒了！完成今日单词挑战",
+    "mastery_summary": "已掌握 {{mastered}} / {{total}} 个单词，再练熟 {{weak}} 个就满分！",
+    "mastery_all_clear": "太强了！全部 {{total}} 个单词都已完全掌握！",
+    "mastery_label": "单词熟练度",
+    "needs_review_count": "{{count}} 个单词需加强",
+    "all_mastered_badge": "全部达标",
+    "next_review_title": "下次复习重点",
+    "next_review_action": "立即重练",
+    "listen_word": "听发音",
+    "status_mastered": "已掌握",
+    "status_review": "需加强",
+    "speaking_great": "表现优异",
+    "speaking_good": "持续进步"
   },
   "app": {
     "steps": {
@@ -218,7 +262,8 @@
     },
     "version": {
       "new_available": "发现新版本，点击更新"
-    }
+    },
+    "step_of": "步骤 {{current}}/{{total}}"
   },
   "calendar": {
     "event_title": "单词测验: {{topic}} - 成绩: {{score}}分",
@@ -287,7 +332,19 @@
       "auto_summary_title": "当前实际启用模型",
       "flashcard_voice_label": "单词卡发音引擎",
       "volume_level_label": "音量"
-    }
+    },
+    "tier1_badge": "步骤 1 · 家长设置",
+    "tier2_badge": "常用体验",
+    "tier2_title": "老师个性与语音体验",
+    "tier3_title": "高级模型与云端同步",
+    "tier3_expand": "展开高级设置",
+    "tier3_collapse": "收起高级设置",
+    "verified_badge": "已填写密钥",
+    "show_key": "显示密钥",
+    "hide_key": "隐藏密钥",
+    "preview_voice": "试听",
+    "test_volume": "测试音量",
+    "auto_summary_short": "自动优化"
   },
   "mic_check": {
     "title": "麦克风检查",

@@ -18,7 +18,13 @@
     "logging_in": "Ouverture de la connexion Google...",
     "popup_blocked": "Impossible d'ouvrir la fenêtre de connexion Google. Vérifiez le bloqueur de fenêtres contextuelles ou rechargez la page avant de réessayer.",
     "popup_closed": "La fenêtre de connexion Google a été fermée. Cliquez à nouveau pour continuer.",
-    "login_failed": "Échec de la connexion avec Google. Veuillez réessayer."
+    "login_failed": "Échec de la connexion avec Google. Veuillez réessayer.",
+    "badge_audience": "Primaire et Collège · 7 langues",
+    "badge_daily": "5 min par jour pour parler avec aisance",
+    "preview_title": "Aperçu Teacher Gemini",
+    "preview_streak": "Voix IA en direct",
+    "preview_ai_badge": "Voix IA",
+    "no_signup_hint": "Sans inscription complexe · Sur ordinateur, tablette et mobile"
   },
   "setup": {
     "title": "Tuteur de Vocabulaire IA",
@@ -85,7 +91,19 @@
       "save": "Enregistrer",
       "saving": "Enregistrement...",
       "back": "Retour"
-    }
+    },
+    "greeting": "Prêt pour ta séance de vocabulaire ?",
+    "est_minutes": "Env. {{minutes}} min",
+    "quick_picks_label": "Thèmes rapides",
+    "quick_topics": [
+      "Vie scolaire et fournitures",
+      "Monde animal",
+      "Cuisine et repas",
+      "Voyages et transports"
+    ],
+    "photo_hint": "Prends en photo ta liste de vocabulaire et l’IA reconnaîtra les mots automatiquement.",
+    "text_hint": "Saisis un mot par ligne (ex. : library bibliothèque).",
+    "image_required_hint": "Prends ou importe d’abord une photo nette de ta liste"
   },
   "learning": {
     "title": "Apprentissage",
@@ -110,7 +128,9 @@
     },
     "example_audio": "Écouter la phrase d'exemple",
     "stop": "Arrêter l'audio",
-    "tts_fallback_notice": "Quota vocal IA temporairement atteint ; bascule vers la voix rapide du navigateur"
+    "tts_fallback_notice": "Quota vocal IA temporairement atteint ; bascule vers la voix rapide du navigateur",
+    "teacher_tip": "Prononce « {{word}} » à voix haute en articulant bien chaque syllabe !",
+    "listen_example": "Lire l’exemple"
   },
   "speaking": {
     "title": "Test Oral en Temps Réel",
@@ -143,7 +163,13 @@
       "sent_repeat": "Demande de répétition de la question envoyée...",
       "sent_hint": "Demande d’indice d’épellation envoyée...",
       "sent_skip": "Passage au mot suivant demandé..."
-    }
+    },
+    "your_turn": "À toi de parler !",
+    "teacher_turn": "Teacher Gemini pose la question…",
+    "prompt_title": "Dis en anglais et épelle « {{meaning}} »",
+    "letters_count": "{{count}} lettres",
+    "finished_encouragement": "Ta prononciation progresse vite ! Termine le quiz écrit pour découvrir ton bilan.",
+    "word_needs_practice": "À revoir"
   },
   "written": {
     "title": "Test Écrit",
@@ -157,7 +183,12 @@
     "correct": "Correct !",
     "wrong": "Incorrect",
     "correct_is": "La réponse correcte est :",
-    "retry": "Régénérer le test"
+    "retry": "Régénérer le test",
+    "type_mc": "Choix multiple",
+    "type_fill": "Texte à trous",
+    "read_aloud": "Écouter la question",
+    "letters_hint": "Indice : {{count}} lettres",
+    "keyboard_hint": "Touches 1–4 pour répondre · Entrée pour continuer"
   },
   "report": {
     "title": "Rapport d'Apprentissage",
@@ -182,7 +213,20 @@
       "failed": "Échec de la synchronisation avec Google Agenda. Cliquez ci-dessous pour réessayer.",
       "reauth_button": "Réautoriser et enregistrer",
       "retry_button": "Réessayer l’enregistrement"
-    }
+    },
+    "hero_congrats": "Bravo ! Défi vocabulaire terminé",
+    "mastery_summary": "{{mastered}} / {{total}} mots maîtrisés — encore {{weak}} à consolider !",
+    "mastery_all_clear": "Fantastique ! Tous les {{total}} mots sont maîtrisés !",
+    "mastery_label": "Maîtrise",
+    "needs_review_count": "{{count}} à revoir",
+    "all_mastered_badge": "Tout acquis",
+    "next_review_title": "Priorité de révision",
+    "next_review_action": "Réviser maintenant",
+    "listen_word": "Écouter",
+    "status_mastered": "Maîtrisé",
+    "status_review": "À revoir",
+    "speaking_great": "Excellent",
+    "speaking_good": "En progrès"
   },
   "app": {
     "steps": {
@@ -218,7 +262,8 @@
     },
     "version": {
       "new_available": "Nouvelle version disponible"
-    }
+    },
+    "step_of": "Étape {{current}}/{{total}}"
   },
   "calendar": {
     "event_title": "Test d'anglais : {{topic}} - Note : {{score}} pts",
@@ -287,7 +332,19 @@
       "auto_summary_title": "Modèles actifs",
       "flashcard_voice_label": "Moteur vocal des cartes",
       "volume_level_label": "Niveau"
-    }
+    },
+    "tier1_badge": "Étape 1 · Parents",
+    "tier2_badge": "Expérience",
+    "tier2_title": "Style du professeur et voix",
+    "tier3_title": "Modèles avancés et synchronisation",
+    "tier3_expand": "Afficher les réglages avancés",
+    "tier3_collapse": "Masquer les réglages avancés",
+    "verified_badge": "Clé saisie",
+    "show_key": "Afficher la clé",
+    "hide_key": "Masquer la clé",
+    "preview_voice": "Écouter",
+    "test_volume": "Tester le son",
+    "auto_summary_short": "Auto-optimisé"
   },
   "mic_check": {
     "title": "Vérification du micro",

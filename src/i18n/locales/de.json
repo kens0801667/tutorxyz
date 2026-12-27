@@ -18,7 +18,13 @@
     "logging_in": "Google-Anmeldung wird geöffnet...",
     "popup_blocked": "Das Google-Anmeldefenster konnte nicht geöffnet werden. Bitte prüfe den Popup-Blocker deines Browsers oder lade die Seite neu.",
     "popup_closed": "Das Google-Anmeldefenster wurde geschlossen. Klicke erneut, um fortzufahren.",
-    "login_failed": "Die Google-Anmeldung ist fehlgeschlagen. Bitte versuche es erneut."
+    "login_failed": "Die Google-Anmeldung ist fehlgeschlagen. Bitte versuche es erneut.",
+    "badge_audience": "Grund- & Mittelstufe · 7 Sprachen",
+    "badge_daily": "5 Min. täglich frei sprechen",
+    "preview_title": "Teacher Gemini Vorschau",
+    "preview_streak": "KI-Live-Sprachtraining",
+    "preview_ai_badge": "KI-Stimme",
+    "no_signup_hint": "Ohne lange Anmeldung · Auf Computer, Tablet und Smartphone"
   },
   "setup": {
     "title": "KI-Vokabeltrainer",
@@ -85,7 +91,19 @@
       "save": "Speichern",
       "saving": "Speichert...",
       "back": "Zurück"
-    }
+    },
+    "greeting": "Bereit für deine heutige Vokabel-Einheit?",
+    "est_minutes": "Ca. {{minutes}} Min.",
+    "quick_picks_label": "Beliebte Themen",
+    "quick_topics": [
+      "Schulleben & Schreibwaren",
+      "Tierwelt",
+      "Essen & Bestellen",
+      "Reisen & Verkehr"
+    ],
+    "photo_hint": "Fotografiere deine Vokabelliste — die KI erkennt alle Wörter automatisch.",
+    "text_hint": "Ein Wort pro Zeile eingeben (z. B. library Bibliothek).",
+    "image_required_hint": "Bitte zuerst ein klares Foto der Vokabelliste aufnehmen oder hochladen"
   },
   "learning": {
     "title": "Vokabeln lernen",
@@ -110,7 +128,9 @@
     },
     "example_audio": "Beispielsatz anhören",
     "stop": "Wiedergabe stoppen",
-    "tts_fallback_notice": "KI-Sprachkontingent vorübergehend erschöpft; automatischer Wechsel zur Browser-Stimme"
+    "tts_fallback_notice": "KI-Sprachkontingent vorübergehend erschöpft; automatischer Wechsel zur Browser-Stimme",
+    "teacher_tip": "Sprich „{{word}}“ laut nach und achte auf jede Silbe!",
+    "listen_example": "Beispiel anhören"
   },
   "speaking": {
     "title": "Echtzeit-Sprachtest",
@@ -143,7 +163,13 @@
       "sent_repeat": "Lehrer wurde gebeten, die Frage zu wiederholen...",
       "sent_hint": "Lehrer wurde um einen Hinweis gebeten...",
       "sent_skip": "Weiter zum nächsten Wort angefordert..."
-    }
+    },
+    "your_turn": "Du bist dran!",
+    "teacher_turn": "Teacher Gemini spricht…",
+    "prompt_title": "Sag „{{meaning}}“ auf Englisch und buchstabiere es",
+    "letters_count": "{{count}} Buchstaben",
+    "finished_encouragement": "Deine Aussprache klingt toll! Schließe jetzt das kurze Schreibquiz für deinen Bericht ab.",
+    "word_needs_practice": "Üben"
   },
   "written": {
     "title": "Schriftlicher Test",
@@ -157,7 +183,12 @@
     "correct": "Richtig!",
     "wrong": "Falsch",
     "correct_is": "Die richtige Antwort ist:",
-    "retry": "Test erneut erstellen"
+    "retry": "Test erneut erstellen",
+    "type_mc": "Auswahlfrage",
+    "type_fill": "Lückentext",
+    "read_aloud": "Vorlesen",
+    "letters_hint": "Tipp: {{count}} Buchstaben",
+    "keyboard_hint": "Tasten 1–4 zum Antworten · Enter für weiter"
   },
   "report": {
     "title": "Lernbericht",
@@ -182,7 +213,20 @@
       "failed": "Synchronisierung mit Google Kalender fehlgeschlagen. Unten erneut versuchen.",
       "reauth_button": "Neu autorisieren & speichern",
       "retry_button": "Erneut speichern"
-    }
+    },
+    "hero_congrats": "Super gemacht! Heutige Übung geschafft",
+    "mastery_summary": "{{mastered}} von {{total}} Wörtern sicher — noch {{weak}} zum Wiederholen!",
+    "mastery_all_clear": "Klasse! Alle {{total}} Wörter sicher gemeistert!",
+    "mastery_label": "Beherrschung",
+    "needs_review_count": "{{count}} zum Üben",
+    "all_mastered_badge": "Alles sicher",
+    "next_review_title": "Nächster Wiederholungsfokus",
+    "next_review_action": "Jetzt üben",
+    "listen_word": "Anhören",
+    "status_mastered": "Sicher",
+    "status_review": "Üben",
+    "speaking_great": "Hervorragend",
+    "speaking_good": "Guter Fortschritt"
   },
   "app": {
     "steps": {
@@ -218,7 +262,8 @@
     },
     "version": {
       "new_available": "Neue Version verfügbar"
-    }
+    },
+    "step_of": "Schritt {{current}}/{{total}}"
   },
   "calendar": {
     "event_title": "Englisch-Test: {{topic}} - Punktzahl: {{score}} Pkt",
@@ -287,7 +332,19 @@
       "auto_summary_title": "Aktuell aktive Modelle",
       "flashcard_voice_label": "Lernkarten-Sprachmodul",
       "volume_level_label": "Pegel"
-    }
+    },
+    "tier1_badge": "Schritt 1 · Eltern",
+    "tier2_badge": "Stimme & Stil",
+    "tier2_title": "Lehrstil & Audio-Erlebnis",
+    "tier3_title": "Erweiterte Modelle & Cloud-Sync",
+    "tier3_expand": "Erweiterte Optionen öffnen",
+    "tier3_collapse": "Erweiterte Optionen schließen",
+    "verified_badge": "Schlüssel hinterlegt",
+    "show_key": "Schlüssel anzeigen",
+    "hide_key": "Schlüssel verbergen",
+    "preview_voice": "Anhören",
+    "test_volume": "Ton testen",
+    "auto_summary_short": "Automatisch"
   },
   "mic_check": {
     "title": "Mikrofon-Check",

@@ -18,7 +18,13 @@
     "logging_in": "Abriendo inicio de sesión de Google...",
     "popup_blocked": "No se pudo abrir la ventana de inicio de sesión de Google. Comprueba si el navegador bloquea las ventanas emergentes o recarga la página e inténtalo de nuevo.",
     "popup_closed": "Cerraste la ventana de inicio de sesión de Google. Haz clic nuevamente para continuar.",
-    "login_failed": "No se pudo iniciar sesión con Google. Inténtalo de nuevo."
+    "login_failed": "No se pudo iniciar sesión con Google. Inténtalo de nuevo.",
+    "badge_audience": "Primaria y Secundaria · 7 idiomas",
+    "badge_daily": "5 min al día para hablar con confianza",
+    "preview_title": "Vista previa de Teacher Gemini",
+    "preview_streak": "Voz IA en tiempo real",
+    "preview_ai_badge": "Voz IA en vivo",
+    "no_signup_hint": "Sin registros largos · Aprende en computadora, tablet o móvil"
   },
   "setup": {
     "title": "Tutor de Vocabulario con IA",
@@ -85,7 +91,19 @@
       "save": "Guardar",
       "saving": "Guardando...",
       "back": "Volver"
-    }
+    },
+    "greeting": "¿Listo para tu clase de vocabulario hoy?",
+    "est_minutes": "Unos {{minutes}} min",
+    "quick_picks_label": "Temas populares",
+    "quick_topics": [
+      "Vida escolar y útiles",
+      "Mundo animal",
+      "Comida y pedidos",
+      "Viajes y transporte"
+    ],
+    "photo_hint": "Toma una foto de tu libro o lista de palabras y la IA las detectará automáticamente.",
+    "text_hint": "Escribe una palabra por línea (ej.: library biblioteca).",
+    "image_required_hint": "Primero toma o sube una foto clara de tu lista de palabras"
   },
   "learning": {
     "title": "Aprendizaje de Palabras",
@@ -110,7 +128,9 @@
     },
     "example_audio": "Reproducir pronunciación del ejemplo",
     "stop": "Detener audio",
-    "tts_fallback_notice": "Cuota de voz IA alcanzada temporalmente; usando voz rápida del navegador"
+    "tts_fallback_notice": "Cuota de voz IA alcanzada temporalmente; usando voz rápida del navegador",
+    "teacher_tip": "¡Repite \"{{word}}\" en voz alta prestando atención a cada sílaba!",
+    "listen_example": "Escuchar ejemplo"
   },
   "speaking": {
     "title": "Prueba de Voz en Tiempo Real",
@@ -143,7 +163,13 @@
       "sent_repeat": "Se pidió al profesor repetir la pista...",
       "sent_hint": "Se pidió una pista de deletreo...",
       "sent_skip": "Se pidió pasar a la siguiente palabra..."
-    }
+    },
+    "your_turn": "¡Es tu turno de hablar!",
+    "teacher_turn": "Teacher Gemini está hablando…",
+    "prompt_title": "Di en inglés y deletrea \"{{meaning}}\"",
+    "letters_count": "{{count}} letras",
+    "finished_encouragement": "¡Tu pronunciación suena genial! Completa el breve test escrito para ver tu informe.",
+    "word_needs_practice": "Repasar"
   },
   "written": {
     "title": "Prueba Escrita",
@@ -157,7 +183,12 @@
     "correct": "¡Correcto!",
     "wrong": "Incorrecto",
     "correct_is": "La respuesta correcta es:",
-    "retry": "Reintentar generación"
+    "retry": "Reintentar generación",
+    "type_mc": "Opción múltiple",
+    "type_fill": "Completar",
+    "read_aloud": "Leer pregunta",
+    "letters_hint": "Pista: {{count}} letras",
+    "keyboard_hint": "Teclas 1–4 para responder · Enter para continuar"
   },
   "report": {
     "title": "Reporte de Aprendizaje",
@@ -182,7 +213,20 @@
       "failed": "No se pudo sincronizar con Google Calendar. Puedes reintentarlo abajo.",
       "reauth_button": "Reautorizar y guardar en Calendar",
       "retry_button": "Reintentar guardado"
-    }
+    },
+    "hero_congrats": "¡Excelente! Desafío de hoy completado",
+    "mastery_summary": "Dominaste {{mastered}} de {{total}} palabras. ¡Solo {{weak}} más para la perfección!",
+    "mastery_all_clear": "¡Increíble! Dominaste todas las {{total}} palabras.",
+    "mastery_label": "Dominio",
+    "needs_review_count": "{{count}} por repasar",
+    "all_mastered_badge": "Todo dominado",
+    "next_review_title": "Próximo enfoque de repaso",
+    "next_review_action": "Repasar ahora",
+    "listen_word": "Escuchar",
+    "status_mastered": "Dominada",
+    "status_review": "Repasar",
+    "speaking_great": "Excelente",
+    "speaking_good": "Buen progreso"
   },
   "app": {
     "steps": {
@@ -218,7 +262,8 @@
     },
     "version": {
       "new_available": "Nueva versión disponible"
-    }
+    },
+    "step_of": "Paso {{current}}/{{total}}"
   },
   "calendar": {
     "event_title": "Prueba de Inglés: {{topic}} - Nota: {{score}} pts",
@@ -287,7 +332,19 @@
       "auto_summary_title": "Modelos activos actualmente",
       "flashcard_voice_label": "Motor de voz para tarjetas",
       "volume_level_label": "Nivel"
-    }
+    },
+    "tier1_badge": "Paso 1 · Padres",
+    "tier2_badge": "Preferencias",
+    "tier2_title": "Estilo del profesor y audio",
+    "tier3_title": "Modelos avanzados y nube",
+    "tier3_expand": "Mostrar opciones avanzadas",
+    "tier3_collapse": "Ocultar opciones avanzadas",
+    "verified_badge": "Clave lista",
+    "show_key": "Mostrar clave",
+    "hide_key": "Ocultar clave",
+    "preview_voice": "Escuchar",
+    "test_volume": "Probar volumen",
+    "auto_summary_short": "Auto-óptimo"
   },
   "mic_check": {
     "title": "Prueba de micrófono",

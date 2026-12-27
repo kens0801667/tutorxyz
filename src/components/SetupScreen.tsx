@@ -1,5 +1,17 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { BookOpen, Loader2, Camera, Upload, Image as ImageIcon, X, History } from 'lucide-react';
+import {
+  Sparkles,
+  Camera,
+  Upload,
+  Image as ImageIcon,
+  X,
+  History,
+  FileText,
+  Clock,
+  RotateCcw,
+  ArrowRight,
+  Info,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Word } from '../types';
 import { HistoryTab } from './HistoryTab';
@@ -113,23 +125,23 @@ export function SetupScreen({ onStart, onHistoryStart, initialDraft }: Props) {
   const startCamera = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' }
+        video: { facingMode: 'environment' },
       });
       if (!isMountedRef.current) {
-        stream.getTracks().forEach(track => track.stop());
+        stream.getTracks().forEach((track) => track.stop());
         return;
       }
       streamRef.current = stream;
       setIsCameraOpen(true);
     } catch (err) {
-      console.error("Error accessing camera:", err);
+      console.error('Error accessing camera:', err);
       alert(t('setup.errors.camera_denied'));
     }
   };
 
   const stopCamera = () => {
     if (streamRef.current) {
-      streamRef.current.getTracks().forEach(track => track.stop());
+      streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
     }
     setIsCameraOpen(false);
@@ -145,14 +157,14 @@ export function SetupScreen({ onStart, onHistoryStart, initialDraft }: Props) {
         ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
         const dataUrl = canvas.toDataURL('image/jpeg');
         setImagePreview(dataUrl);
-        
+
         fetch(dataUrl)
-          .then(res => res.blob())
-          .then(blob => {
-            const file = new File([blob], "camera-capture.jpg", { type: "image/jpeg" });
+          .then((res) => res.blob())
+          .then((blob) => {
+            const file = new File([blob], 'camera-capture.jpg', { type: 'image/jpeg' });
             setSelectedImage(file);
           });
-          
+
         stopCamera();
       }
     }
@@ -172,218 +184,287 @@ export function SetupScreen({ onStart, onHistoryStart, initialDraft }: Props) {
       count,
       selectedImage,
       imagePreview,
-      customText
+      customText,
     });
   };
 
-  return (
-    <div className="flex flex-col items-center justify-center h-full max-w-2xl mx-auto p-4 sm:p-8">
-      <div className="bg-white rounded-3xl shadow-xl p-6 sm:p-10 w-full space-y-8">
-        <div className="text-center space-y-2">
-          <div className="inline-flex items-center justify-center w-20 h-20 bg-indigo-100 rounded-full mb-4">
-            <BookOpen className="w-10 h-10 text-indigo-600" />
-          </div>
-          <h1 className="text-4xl sm:text-5xl font-extrabold text-slate-800 tracking-tight">{t('login.title')}</h1>
-          <h2 className="text-xl sm:text-2xl font-bold text-indigo-600">{t('setup.title')}</h2>
-          <p className="text-slate-500 text-base sm:text-lg pt-1">{t('setup.subtitle')}</p>
-        </div>
+  const modeOptions = [
+    { id: 'topic' as const, icon: Sparkles },
+    { id: 'image' as const, icon: Camera },
+    { id: 'text' as const, icon: FileText },
+    { id: 'history' as const, icon: History },
+  ];
 
-        <div className="flex p-1 bg-slate-100 rounded-xl overflow-x-auto">
-          {(['topic', 'image', 'text', 'history'] as const).map((mode) => (
+  const rawQuickTopics = t('setup.quick_topics', { returnObjects: true });
+  const quickTopics: string[] = Array.isArray(rawQuickTopics)
+    ? (rawQuickTopics as string[])
+    : [t('setup.defaults.topic')];
+
+  const estimatedMinutes = Math.max(2, Math.round(count * 0.5));
+  const isStartDisabled =
+    (inputMode === 'topic' && !topic.trim()) ||
+    (inputMode === 'image' && (!selectedImage || !imagePreview)) ||
+    (inputMode === 'text' && !customText.trim());
+
+  return (
+    <div className="w-full max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
+      <div className="card-edtech rounded-3xl p-5 sm:p-8 space-y-6">
+        {/* Compact Welcoming Header (no redundant giant hero) */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-1">
+          <div className="space-y-1">
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#1B1B24] tracking-tight">
+              {t('setup.greeting')}
+            </h1>
+            <p className="text-sm sm:text-base text-[#464555]">{t('setup.subtitle')}</p>
+          </div>
+          {inputMode === 'topic' && (
             <button
               type="button"
-              key={mode}
-              onClick={() => {
-                setInputMode(mode);
-                trackEvent('setup_tab_selected', { input_mode: mode });
-              }}
-              aria-pressed={inputMode === mode}
-              className={`flex-1 py-3 px-2 text-sm sm:text-base font-medium rounded-lg transition-all whitespace-nowrap flex items-center justify-center gap-1 cursor-pointer ${
-                inputMode === mode 
-                  ? 'bg-white text-indigo-600 shadow-sm' 
-                  : 'text-slate-500 hover:text-slate-700'
-              }`}
+              onClick={handleResetAll}
+              className="self-start sm:self-center inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-bold text-[#3525CD] bg-[#F5F2FF] hover:bg-[#EAE4FF] rounded-xl border border-[#DFD8FF] transition-colors shrink-0 cursor-pointer"
             >
-              {mode === 'history' && <History className="w-4 h-4" />}
-              {t(`setup.tabs.${mode}`)}
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>{t('setup.defaults.reset_all')}</span>
             </button>
-          ))}
+          )}
         </div>
 
-        <div className="space-y-6">
+        {/* 7-Language Safe 4-Mode Selector (2x2 on mobile, 4-col on desktop) */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5" role="tablist">
+          {modeOptions.map(({ id, icon: Icon }) => {
+            const active = inputMode === id;
+            return (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={active}
+                aria-pressed={active}
+                key={id}
+                onClick={() => {
+                  setInputMode(id);
+                  trackEvent('setup_tab_selected', { input_mode: id });
+                }}
+                className={`p-3 sm:px-3.5 sm:py-3 rounded-2xl border-2 font-bold text-xs sm:text-sm transition-all flex items-center justify-center gap-2 text-center leading-snug min-h-[48px] cursor-pointer ${
+                  active
+                    ? 'border-[#4F46E5] bg-[#F2EFFF] text-[#3525CD] shadow-sm'
+                    : 'border-[#E3E0F4] bg-[#FCF8FF] text-[#464555] hover:border-[#C7C4D8] hover:bg-white'
+                }`}
+              >
+                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#3525CD]' : 'text-[#646278]'}`} />
+                <span>{t(`setup.tabs.${id}`)}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Mode Content */}
+        <div className="space-y-5">
           {inputMode === 'history' ? (
-            <HistoryTab onStartTest={(words, topic, level) => onHistoryStart(words, topic, level)} />
+            <HistoryTab onStartTest={(words, histTopic, histLevel) => onHistoryStart(words, histTopic, histLevel)} />
           ) : inputMode === 'topic' ? (
             <>
-              <div className="flex justify-end -mb-2">
-                <button
-                  type="button"
-                  onClick={handleResetAll}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors border border-indigo-100"
-                >
-                  <History className="w-4 h-4" />
-                  {t('setup.defaults.reset_all')}
-                </button>
+              {/* Quick-pick Topic Chips */}
+              <div className="space-y-2">
+                <p className="text-xs font-bold text-[#464555] uppercase tracking-wider">
+                  {t('setup.quick_picks_label')}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {quickTopics.map((chip) => {
+                    const isSelected = topic.trim() === chip;
+                    return (
+                      <button
+                        type="button"
+                        key={chip}
+                        onClick={() => {
+                          hasEditedTopicRef.current = true;
+                          setTopic(chip);
+                        }}
+                        className={`px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold border transition-all cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#3525CD] text-white border-[#3525CD] shadow-xs'
+                            : 'bg-[#F5F2FF] text-[#3525CD] border-[#DFD8FF] hover:bg-[#EAE4FF]'
+                        }`}
+                      >
+                        {chip}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
-              <div>
-                <label className="block text-lg font-medium text-slate-700 mb-2">{t('setup.level_label')}</label>
-                <input 
-                  type="text" 
-                  value={level}
-                  onChange={(e) => {
-                    hasEditedLevelRef.current = true;
-                    setLevel(e.target.value);
-                  }}
-                  className="w-full text-xl p-4 border-2 border-slate-200 rounded-2xl focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 outline-none transition-all bg-white"
-                  placeholder={t('setup.level_placeholder')}
-                />
-              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="block text-sm font-bold text-[#1B1B24]">{t('setup.level_label')}</label>
+                  <input
+                    type="text"
+                    value={level}
+                    onChange={(e) => {
+                      hasEditedLevelRef.current = true;
+                      setLevel(e.target.value);
+                    }}
+                    className="w-full text-base p-3.5 border-2 border-[#D8D4EB] rounded-2xl focus:border-[#4F46E5] focus:ring-4 focus:ring-[#4F46E5]/15 outline-none transition-all bg-white text-[#1B1B24]"
+                    placeholder={t('setup.level_placeholder')}
+                  />
+                </div>
 
-              <div>
-                <label className="block text-lg font-medium text-slate-700 mb-2">{t('setup.topic_label')}</label>
-                <input 
-                  type="text" 
-                  value={topic}
-                  onChange={(e) => {
-                    hasEditedTopicRef.current = true;
-                    setTopic(e.target.value);
-                  }}
-                  className="w-full text-xl p-4 border-2 border-slate-200 rounded-2xl focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 outline-none transition-all"
-                  placeholder={t('setup.topic_placeholder')}
-                />
+                <div className="space-y-1.5">
+                  <label className="block text-sm font-bold text-[#1B1B24]">{t('setup.topic_label')}</label>
+                  <input
+                    type="text"
+                    value={topic}
+                    onChange={(e) => {
+                      hasEditedTopicRef.current = true;
+                      setTopic(e.target.value);
+                    }}
+                    className="w-full text-base p-3.5 border-2 border-[#D8D4EB] rounded-2xl focus:border-[#4F46E5] focus:ring-4 focus:ring-[#4F46E5]/15 outline-none transition-all bg-white text-[#1B1B24]"
+                    placeholder={t('setup.topic_placeholder')}
+                  />
+                </div>
               </div>
             </>
           ) : inputMode === 'image' ? (
-            <div className="space-y-4">
-              <label className="block text-lg font-medium text-slate-700 mb-2">{t('setup.image_label')}</label>
-              
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <label className="block text-sm sm:text-base font-bold text-[#1B1B24]">{t('setup.image_label')}</label>
+                <p className="text-xs sm:text-sm text-[#464555]">{t('setup.photo_hint')}</p>
+              </div>
+
               {!imagePreview ? (
                 isCameraOpen ? (
-                  <div className="relative rounded-2xl overflow-hidden border-2 border-slate-200 bg-black aspect-video flex flex-col items-center justify-center">
-                    <video 
-                      ref={videoRef} 
-                      autoPlay 
-                      playsInline 
-                      className="w-full h-full object-cover"
-                    />
+                  <div className="relative rounded-2xl overflow-hidden border-2 border-[#D8D4EB] bg-black aspect-video flex flex-col items-center justify-center">
+                    <video ref={videoRef} autoPlay playsInline className="w-full h-full object-cover" />
                     <div className="absolute bottom-4 left-0 right-0 flex justify-center gap-4">
                       <button
+                        type="button"
                         onClick={stopCamera}
-                        className="px-6 py-2 bg-white/20 backdrop-blur-md text-white rounded-full font-medium hover:bg-white/30 transition-colors"
+                        className="px-5 py-2 bg-white/20 backdrop-blur-md text-white rounded-full font-bold hover:bg-white/30 transition-colors cursor-pointer"
                         aria-label={t('setup.camera.cancel')}
                       >
                         {t('setup.camera.cancel')}
                       </button>
                       <button
+                        type="button"
                         onClick={capturePhoto}
-                        className="w-14 h-14 bg-white rounded-full border-4 border-indigo-500 shadow-lg hover:scale-105 transition-transform flex items-center justify-center"
+                        className="w-14 h-14 bg-white rounded-full border-4 border-[#4F46E5] shadow-lg hover:scale-105 transition-transform flex items-center justify-center cursor-pointer"
                         aria-label={t('setup.camera.capture')}
                       >
-                        <Camera className="w-6 h-6 text-indigo-600" />
+                        <Camera className="w-6 h-6 text-[#3525CD]" />
                       </button>
                     </div>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <button
+                      type="button"
                       onClick={startCamera}
-                      className="flex flex-col items-center justify-center p-6 sm:p-8 border-2 border-dashed border-slate-300 rounded-2xl hover:border-indigo-500 hover:bg-indigo-50 transition-all group"
+                      className="flex flex-col items-center justify-center p-6 sm:p-7 border-2 border-dashed border-[#C7C4D8] bg-[#FCF8FF] rounded-2xl hover:border-[#4F46E5] hover:bg-[#F5F2FF] transition-all group cursor-pointer"
                     >
-                      <div className="w-14 h-14 bg-slate-100 group-hover:bg-indigo-100 rounded-full flex items-center justify-center mb-4 transition-colors">
-                        <Camera className="w-7 h-7 text-slate-500 group-hover:text-indigo-600" />
+                      <div className="w-12 h-12 bg-[#F0ECF9] group-hover:bg-[#E2DAFF] rounded-2xl flex items-center justify-center mb-3 transition-colors">
+                        <Camera className="w-6 h-6 text-[#3525CD]" />
                       </div>
-                      <span className="text-slate-600 font-medium">{t('setup.camera.live')}</span>
+                      <span className="text-[#1B1B24] font-bold text-sm sm:text-base">{t('setup.camera.live')}</span>
                     </button>
-                    
+
                     <button
+                      type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="flex flex-col items-center justify-center p-6 sm:p-8 border-2 border-dashed border-slate-300 rounded-2xl hover:border-indigo-500 hover:bg-indigo-50 transition-all group"
+                      className="flex flex-col items-center justify-center p-6 sm:p-7 border-2 border-dashed border-[#C7C4D8] bg-[#FCF8FF] rounded-2xl hover:border-[#4F46E5] hover:bg-[#F5F2FF] transition-all group cursor-pointer"
                     >
-                      <div className="w-14 h-14 bg-slate-100 group-hover:bg-indigo-100 rounded-full flex items-center justify-center mb-4 transition-colors">
-                        <Upload className="w-7 h-7 text-slate-500 group-hover:text-indigo-600" />
+                      <div className="w-12 h-12 bg-[#F0ECF9] group-hover:bg-[#E2DAFF] rounded-2xl flex items-center justify-center mb-3 transition-colors">
+                        <Upload className="w-6 h-6 text-[#3525CD]" />
                       </div>
-                      <span className="text-slate-600 font-medium">{t('setup.camera.upload')}</span>
+                      <span className="text-[#1B1B24] font-bold text-sm sm:text-base">{t('setup.camera.upload')}</span>
                     </button>
                   </div>
                 )
               ) : (
-                <div className="relative rounded-2xl overflow-hidden border-2 border-slate-200 bg-slate-50">
-                  <img 
-                    src={imagePreview} 
-                    alt="Selected vocabulary list" 
-                    className="w-full h-48 sm:h-64 object-contain"
-                  />
+                <div className="relative rounded-2xl overflow-hidden border-2 border-[#D8D4EB] bg-[#F5F2FF]">
+                  <img src={imagePreview} alt="Selected vocabulary list" className="w-full h-48 sm:h-64 object-contain" />
                   <button
+                    type="button"
                     onClick={clearImage}
-                    className="absolute top-3 right-3 p-2 bg-white/90 backdrop-blur-sm text-slate-700 rounded-full shadow-sm hover:bg-red-50 hover:text-red-600 transition-colors"
+                    className="absolute top-3 right-3 p-2 bg-white/95 text-[#1B1B24] rounded-full shadow-sm hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
                     aria-label={t('setup.camera.clear')}
                   >
                     <X className="w-5 h-5" />
                   </button>
-                  <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/60 to-transparent p-4">
+                  <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/65 to-transparent p-3.5">
                     <div className="flex items-center text-white gap-2">
-                      <ImageIcon className="w-4 h-4" />
-                      <span className="text-sm font-medium truncate">{selectedImage?.name || t('setup.camera.selected')}</span>
+                      <ImageIcon className="w-4 h-4 shrink-0" />
+                      <span className="text-xs sm:text-sm font-semibold truncate">
+                        {selectedImage?.name || t('setup.camera.selected')}
+                      </span>
                     </div>
                   </div>
                 </div>
               )}
-              
-              <input
-                type="file"
-                accept="image/*"
-                ref={fileInputRef}
-                onChange={handleImageSelect}
-                className="hidden"
-              />
+
+              <input type="file" accept="image/*" ref={fileInputRef} onChange={handleImageSelect} className="hidden" />
             </div>
           ) : (
-            <div className="space-y-4">
-              <label className="block text-lg font-medium text-slate-700 mb-2">{t('setup.text_label')}</label>
+            <div className="space-y-2">
+              <label className="block text-sm sm:text-base font-bold text-[#1B1B24]">{t('setup.text_label')}</label>
+              <p className="text-xs sm:text-sm text-[#464555]">{t('setup.text_hint')}</p>
               <textarea
                 value={customText}
                 onChange={(e) => setCustomText(e.target.value)}
-                className="w-full h-48 text-lg p-4 border-2 border-slate-200 rounded-2xl focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 outline-none transition-all resize-none bg-white"
+                className="w-full h-44 text-base p-4 border-2 border-[#D8D4EB] rounded-2xl focus:border-[#4F46E5] focus:ring-4 focus:ring-[#4F46E5]/15 outline-none transition-all resize-none bg-white text-[#1B1B24]"
                 placeholder={t('setup.text_placeholder')}
               />
             </div>
           )}
 
+          {/* Word Count Slider with Min/Max Scale & Estimated Duration */}
           {inputMode !== 'history' && (
-            <div className="space-y-6">
-              <div>
-                <label className="block text-lg font-medium text-slate-700 mb-2">
-                  {inputMode === 'topic' 
-                    ? t('setup.units.word_count', { count }) 
+            <div className="bg-[#F5F2FF] rounded-2xl p-4 sm:p-5 border border-[#E3E0F4] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-sm sm:text-base font-bold text-[#1B1B24]">
+                  {inputMode === 'topic'
+                    ? t('setup.units.word_count', { count })
                     : t('setup.units.word_count_max', { count })}
                 </label>
-                <input 
-                  type="range" 
-                  min="3" 
-                  max="20" 
-                  value={count}
-                  onChange={(e) => setCount(parseInt(e.target.value))}
-                  className="w-full h-3 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600"
-                />
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FFEDE3] text-[#6E3900] text-xs font-bold border border-[#FFD7B8]">
+                  <Clock className="w-3.5 h-3.5 text-[#FE932C]" />
+                  <span>{t('setup.est_minutes', { minutes: estimatedMinutes })}</span>
+                </span>
+              </div>
+
+              <input
+                type="range"
+                min="3"
+                max="20"
+                value={count}
+                onChange={(e) => setCount(parseInt(e.target.value, 10))}
+                className="w-full h-2.5 bg-[#DFDCF0] rounded-full appearance-none cursor-pointer accent-[#3525CD]"
+              />
+              <div className="flex justify-between text-xs font-code font-semibold text-[#464555]">
+                <span>3</span>
+                <span>10</span>
+                <span>20</span>
               </div>
             </div>
           )}
         </div>
 
+        {/* Action CTA + Clear Disabled Explanation */}
         {inputMode !== 'history' && (
-          <button
-            type="button"
-            onClick={handleStart}
-            disabled={
-              (inputMode === 'topic' && !topic.trim()) ||
-              (inputMode === 'image' && (!selectedImage || !imagePreview)) ||
-              (inputMode === 'text' && !customText.trim())
-            }
-            className="w-full py-5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-2xl font-bold rounded-2xl shadow-lg shadow-indigo-200 transition-all flex items-center justify-center gap-3 active:scale-[0.98]"
-          >
-            {t('setup.start_button')}
-          </button>
+          <div className="space-y-2.5 pt-1">
+            {inputMode === 'image' && isStartDisabled && (
+              <p className="flex items-center justify-center gap-1.5 text-xs sm:text-sm font-medium text-[#464555]">
+                <Info className="w-4 h-4 text-[#3525CD] shrink-0" />
+                <span>{t('setup.image_required_hint')}</span>
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={handleStart}
+              disabled={isStartDisabled}
+              className="btn-tactile-primary w-full py-4 px-6 rounded-2xl text-lg sm:text-xl font-bold disabled:opacity-45 disabled:cursor-not-allowed flex items-center justify-center gap-2.5 cursor-pointer"
+            >
+              <span>{t('setup.start_button')}</span>
+              <ArrowRight className="w-5 h-5" />
+            </button>
+          </div>
         )}
       </div>
     </div>

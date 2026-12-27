@@ -7,7 +7,7 @@ import { VersionBadge } from './components/VersionBadge';
 import type { AppConfig } from './components/ApiKeySetupScreen';
 import type { AudioEngineMode } from './components/LearningScreen';
 import type { CalendarSyncStatus } from './components/ReportScreen';
-import { BookOpen, Mic, PenTool, BarChart, LogOut, Loader2, Settings, Globe } from 'lucide-react';
+import { BookOpen, Mic, PenTool, BarChart, LogOut, Loader2, Settings, Globe, Check } from 'lucide-react';
 import { useGoogleLogin, googleLogout } from '@react-oauth/google';
 import { getOrCreateCalendar, addTestResultToCalendar } from './services/calendar';
 import { getConfigFromDrive, saveConfigToDrive } from './services/drive';
@@ -693,10 +693,10 @@ export default function App() {
 
   if (isCheckingKey) {
     return (
-      <div className="min-h-screen bg-slate-100 flex items-center justify-center">
+      <div className="min-h-screen bg-[#FCF8FF] flex items-center justify-center">
         <div className="flex flex-col items-center gap-4">
-          <Loader2 className="w-12 h-12 text-indigo-600 animate-spin" />
-          <p className="text-lg font-bold text-slate-700">{t('app.loading.checking_config')}</p>
+          <Loader2 className="w-12 h-12 text-[#3525CD] animate-spin" />
+          <p className="text-lg font-bold text-[#1B1B24]">{t('app.loading.checking_config')}</p>
         </div>
       </div>
     );
@@ -704,7 +704,7 @@ export default function App() {
 
   if (showApiKeySetup) {
     return (
-      <div className="min-h-screen bg-slate-100">
+      <div className="min-h-screen bg-[#FCF8FF]">
         <Suspense fallback={screenFallback}>
           <ApiKeySetupScreen
             onSave={handleSaveConfig}
@@ -716,54 +716,88 @@ export default function App() {
     );
   }
 
+  const currentStepId = mode === 'micCheck' ? 'learning' : mode;
+  const currentStepIndex = Math.max(
+    0,
+    steps.findIndex((s) => s.id === currentStepId)
+  );
+  const activeStep = steps[currentStepIndex] || steps[0];
+  const progressPercent = ((currentStepIndex + 1) / steps.length) * 100;
+
   return (
-    <div className="min-h-screen bg-slate-100 font-sans flex flex-col">
-      <header className="bg-white shadow-sm px-3 py-3 md:px-6 md:py-3.5 flex justify-between items-center gap-3">
-        <div className="flex-1 min-w-0 overflow-x-auto">
-          <div className="flex items-center gap-2 md:gap-3 lg:gap-5 min-w-max pr-2">
+    <div className="min-h-screen bg-[#FCF8FF] text-[#1B1B24] font-sans flex flex-col">
+      <header className="bg-white/95 backdrop-blur-md border-b border-[#E3E0F4] sticky top-0 z-20">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
+          {/* Brand (Desktop) & Compact Non-Clipping Stepper (Mobile) */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="hidden md:flex items-center gap-2 shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#4F46E5] to-[#3525CD] text-white flex items-center justify-center shadow-sm">
+                <BookOpen className="w-5 h-5" />
+              </div>
+              <div className="flex items-baseline gap-1.5">
+                <span className="font-display font-extrabold text-lg text-[#1B1B24] tracking-tight">
+                  {t('login.title')}
+                </span>
+                <span className="hidden xl:inline text-xs font-medium text-[#464555]">
+                  · {t('login.subtitle')}
+                </span>
+              </div>
+            </div>
+
+            {/* Compact Mobile Stepper Pill (< md): Zero clipping at 360px+ & 7 languages */}
+            <div className="flex md:hidden items-center gap-2 min-w-0">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F2EFFF] text-[#3525CD] border border-[#D5CEFF] text-xs font-bold truncate">
+                <span>
+                  {t('app.step_of', { current: currentStepIndex + 1, total: steps.length })}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="truncate">{activeStep.label}</span>
+              </span>
+            </div>
+          </div>
+
+          {/* Desktop 5-Step Progress Pill (md+) */}
+          <nav
+            aria-label="Learning progress"
+            className="hidden md:flex items-center gap-1 lg:gap-1.5 px-2.5 py-1.5 bg-[#F5F2FF] rounded-full border border-[#E3E0F4] shrink-0"
+          >
             {steps.map((step, index) => {
-              const isActive = mode === step.id || (mode === 'micCheck' && step.id === 'setup');
-              const currentIndex = steps.findIndex((s) => s.id === (mode === 'micCheck' ? 'setup' : mode));
-              const isPast = currentIndex > index;
+              const isActive = index === currentStepIndex;
+              const isPast = index < currentStepIndex;
               const Icon = step.icon;
 
               return (
-                <div key={step.id} className="flex items-center gap-1.5 md:gap-2">
+                <React.Fragment key={step.id}>
                   <div
-                    className={`flex items-center justify-center w-9 h-9 md:w-10 md:h-10 rounded-full transition-colors shrink-0 ${
+                    className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs lg:text-sm font-bold transition-all whitespace-nowrap ${
                       isActive
-                        ? 'bg-indigo-600 text-white shadow-md shadow-indigo-200'
+                        ? 'bg-[#3525CD] text-white shadow-sm'
                         : isPast
-                          ? 'bg-indigo-100 text-indigo-600'
-                          : 'bg-slate-100 text-slate-400'
+                          ? 'text-[#006E4C]'
+                          : 'text-[#646278]'
                     }`}
                   >
-                    <Icon className="w-4 h-4 md:w-5 md:h-5" />
+                    {isPast ? (
+                      <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" />
+                    ) : (
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>{step.label}</span>
                   </div>
-                  <span
-                    className={`hidden md:block font-bold text-sm lg:text-base whitespace-nowrap ${
-                      isActive ? 'text-indigo-900' : isPast ? 'text-indigo-600' : 'text-slate-400'
-                    }`}
-                  >
-                    {step.label}
-                  </span>
                   {index < steps.length - 1 && (
-                    <div
-                      className={`hidden lg:block w-6 xl:w-10 h-1 rounded-full ml-1 lg:ml-2 ${
-                        isPast ? 'bg-indigo-200' : 'bg-slate-200'
-                      }`}
-                    />
+                    <span className="text-[#C7C4D8] text-xs select-none" aria-hidden="true">
+                      →
+                    </span>
                   )}
-                </div>
+                </React.Fragment>
               );
             })}
-          </div>
-        </div>
+          </nav>
 
-        <div className="shrink-0">
-          <div className="flex items-center gap-1.5 md:gap-2">
-            <div className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-50 rounded-full border border-slate-200 text-slate-600 text-xs sm:text-sm font-medium">
-              <Globe className="w-4 h-4 text-slate-400 shrink-0" />
+          {/* Right Utilities */}
+          <div className="shrink-0 flex items-center gap-1 sm:gap-2">
+            <div className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#F5F2FF] rounded-full border border-[#D5CEFF] text-[#1B1B24] text-xs sm:text-sm font-semibold">
+              <Globe className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#3525CD] shrink-0" />
               <select
                 id="header-language-selector"
                 aria-label={t('login.language_label')}
@@ -777,7 +811,7 @@ export default function App() {
                   i18n.changeLanguage(nextLang);
                   trackLanguageChange(nextLang, mode);
                 }}
-                className="bg-transparent border-none outline-none cursor-pointer pr-1"
+                className="bg-transparent border-none outline-none cursor-pointer pr-0.5 max-w-[88px] sm:max-w-none text-[#1B1B24]"
               >
                 {SUPPORTED_LANGUAGES.map((lang) => (
                   <option key={lang.code} value={lang.code}>
@@ -789,23 +823,32 @@ export default function App() {
             <button
               type="button"
               onClick={() => setShowApiKeySetup(true)}
-              className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-full transition-colors whitespace-nowrap"
+              className="flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 text-xs sm:text-sm font-semibold text-[#464555] hover:text-[#3525CD] hover:bg-[#F5F2FF] rounded-full transition-colors whitespace-nowrap cursor-pointer"
               title={t('app.nav.settings')}
               aria-label={t('app.nav.settings')}
             >
-              <Settings className="w-5 h-5" />
-              <span className="hidden sm:block">{t('app.nav.settings')}</span>
+              <Settings className="w-4 h-4 sm:w-5 sm:h-5" />
+              <span className="hidden lg:inline">{t('app.nav.settings')}</span>
             </button>
             <button
               type="button"
               onClick={handleLogout}
-              className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-full transition-colors whitespace-nowrap"
+              className="flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 text-xs sm:text-sm font-semibold text-[#464555] hover:text-[#BA1A1A] hover:bg-red-50 rounded-full transition-colors whitespace-nowrap cursor-pointer"
+              title={t('app.nav.logout')}
               aria-label={t('app.nav.logout')}
             >
-              <LogOut className="w-5 h-5" />
-              <span className="hidden sm:block">{t('app.nav.logout')}</span>
+              <LogOut className="w-4 h-4 sm:w-5 sm:h-5" />
+              <span className="hidden lg:inline">{t('app.nav.logout')}</span>
             </button>
           </div>
+        </div>
+
+        {/* Mobile Thin Progress Bar */}
+        <div className="md:hidden h-1 w-full bg-[#ECE8F8]">
+          <div
+            className="h-full bg-[#3525CD] transition-all duration-300"
+            style={{ width: `${progressPercent}%` }}
+          />
         </div>
       </header>
 
@@ -861,16 +904,16 @@ export default function App() {
         </Suspense>
       </main>
 
-      <footer className="bg-white border-t border-slate-200 py-3 px-4 text-center">
+      <footer className="bg-white border-t border-[#E3E0F4] py-3.5 px-4 text-center">
         <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 text-xs font-medium">
-          <a href="/privacy.html" className="text-slate-500 hover:text-indigo-600 transition-colors">
+          <a href="/privacy.html" className="text-[#464555] hover:text-[#3525CD] transition-colors">
             {t('app.footer.privacy')}
           </a>
-          <a href="/terms.html" className="text-slate-500 hover:text-indigo-600 transition-colors">
+          <a href="/terms.html" className="text-[#464555] hover:text-[#3525CD] transition-colors">
             {t('app.footer.terms')}
           </a>
-          <span className="text-slate-300">|</span>
-          <span className="text-slate-400">© 2026 tutorxyz</span>
+          <span className="text-[#C7C4D8]">|</span>
+          <span className="text-[#464555]">© 2026 tutorxyz</span>
           <VersionBadge />
         </div>
       </footer>

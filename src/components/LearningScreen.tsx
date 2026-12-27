@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Volume2, ChevronRight, ChevronLeft, Loader2, Play, Zap, Sparkles, Square } from 'lucide-react';
+import { Volume2, ChevronRight, ChevronLeft, Loader2, Play, Zap, Sparkles, Square, X, Mic } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Word, TeacherStyle } from '../types';
 import {
@@ -64,15 +64,13 @@ async function decodeAndSmoothAudio(
   }
 
   const numSamples = rawChannels[0]?.length || 0;
-  // Trim the final 15ms of raw TTS stream if long enough (Gemini TTS often leaves a tiny click at the very last frame)
-  const trimTailSamples = !isContainerAudio && numSamples > Math.floor(sampleRate * 0.25)
-    ? Math.floor(sampleRate * 0.015)
-    : 0;
+  const trimTailSamples =
+    !isContainerAudio && numSamples > Math.floor(sampleRate * 0.25) ? Math.floor(sampleRate * 0.015) : 0;
   const effectiveLen = Math.max(0, numSamples - trimTailSamples);
 
-  const fadeInSamples = Math.min(Math.floor(sampleRate * 0.01), Math.floor(effectiveLen / 4)); // 10ms fade-in
-  const fadeOutSamples = Math.min(Math.floor(sampleRate * 0.05), Math.floor(effectiveLen / 3)); // 50ms cosine fade-out
-  const silencePadSamples = Math.floor(sampleRate * 0.06); // 60ms zero-padding to flush browser resampler FIR filter
+  const fadeInSamples = Math.min(Math.floor(sampleRate * 0.01), Math.floor(effectiveLen / 4));
+  const fadeOutSamples = Math.min(Math.floor(sampleRate * 0.05), Math.floor(effectiveLen / 3));
+  const silencePadSamples = Math.floor(sampleRate * 0.06);
 
   const totalLen = Math.max(1, effectiveLen + silencePadSamples);
   const smoothedBuffer = audioContext.createBuffer(rawChannels.length, totalLen, sampleRate);
@@ -81,18 +79,15 @@ async function decodeAndSmoothAudio(
     const src = rawChannels[ch];
     const dst = smoothedBuffer.getChannelData(ch);
 
-    // Copy active audio (remaining silencePadSamples stay exact 0.0)
     for (let i = 0; i < effectiveLen; i++) {
       dst[i] = src[i];
     }
 
-    // Cosine fade-in (smooth zero-slope start)
     for (let i = 0; i < fadeInSamples; i++) {
       const gain = 0.5 * (1 - Math.cos((Math.PI * i) / fadeInSamples));
       dst[i] *= gain;
     }
 
-    // Cosine fade-out (smooth zero-slope landing to exact 0.0)
     const fadeOutStart = effectiveLen - fadeOutSamples;
     for (let i = 0; i < fadeOutSamples; i++) {
       const gain = 0.5 * (1 + Math.cos((Math.PI * i) / fadeOutSamples));
@@ -101,6 +96,19 @@ async function decodeAndSmoothAudio(
   }
 
   return smoothedBuffer;
+}
+
+/** Light visual helper: splits simple English words into readable vowel-anchored chunks for young spellers */
+function formatLetterGuide(word: string): string {
+  const clean = word.trim();
+  if (!/^[a-zA-Z]+$/.test(clean) || clean.length <= 3) {
+    return `${clean.length} letters`;
+  }
+  const chunks = clean.match(/[^aeiouy]*[aeiouy]+(?:[^aeiouy](?![aeiouy]))?/gi);
+  if (chunks && chunks.length > 1) {
+    return chunks.join(' · ');
+  }
+  return clean.split('').join(' · ');
 }
 
 export type AudioEngineMode = 'ai' | 'browser';
@@ -149,7 +157,6 @@ export function LearningScreen({
 
   const word = words[currentIndex];
 
-  // Lightly preload only the current word to stay well within Gemini TTS free-tier RPM limits
   useEffect(() => {
     if (localAudioEngine !== 'ai' || !word || isTtsQuotaCooldownActive()) return;
     prefetchAudio(word.word, teacherStyle);
@@ -167,7 +174,6 @@ export function LearningScreen({
       source.onended = null;
       try {
         if (envelope && ctx && ctx.state === 'running') {
-          // Smooth 15ms ramp down to prevent pop/click when interrupting playback
           const now = ctx.currentTime;
           envelope.gain.cancelScheduledValues(now);
           envelope.gain.setValueAtTime(envelope.gain.value, now);
@@ -210,7 +216,6 @@ export function LearningScreen({
         utterance.rate = voiceConfig.rate;
         utterance.volume = volume / 100;
 
-        // Pick a matching voice when available for clearer pronunciation
         const voices = window.speechSynthesis.getVoices();
         if (voices.length > 0) {
           const prefix = targetLang.toLowerCase().split('-')[0];
@@ -290,7 +295,6 @@ export function LearningScreen({
         const source = audioContext.createBufferSource();
         source.buffer = audioBuffer;
 
-        // Per-source gain envelope for click-free start and smooth interruption
         const envelopeGain = audioContext.createGain();
         const now = audioContext.currentTime;
         envelopeGain.gain.setValueAtTime(0.0001, now);
@@ -369,14 +373,9 @@ export function LearningScreen({
       totalWords: words.length,
       teacherStyle,
     });
-    // Build the script locally in 0ms instead of making a slow extra LLM round-trip before TTS
     const script = buildLocalTeacherScript(word, i18n.language);
     const scriptLang =
-      i18n.language === 'zh-Hant'
-        ? 'zh-TW'
-        : i18n.language === 'zh-Hans'
-          ? 'zh-CN'
-          : i18n.language;
+      i18n.language === 'zh-Hant' ? 'zh-TW' : i18n.language === 'zh-Hans' ? 'zh-CN' : i18n.language;
     await playAudio(script, 'script', scriptLang);
   };
 
@@ -411,7 +410,6 @@ export function LearningScreen({
     }
   };
 
-  // Keyboard shortcuts for fast desktop study: ←/→ navigate, Space pronounce, E example, T explain, Esc stop
   const shortcutHandlersRef = useRef({
     handlePrev,
     handleNext,
@@ -465,11 +463,11 @@ export function LearningScreen({
   if (!word) {
     return (
       <div className="flex flex-col items-center justify-center h-full max-w-xl mx-auto p-6 text-center gap-4">
-        <p className="text-lg font-medium text-slate-600">{t('setup.errors.failed')}</p>
+        <p className="text-lg font-medium text-[#464555]">{t('setup.errors.failed')}</p>
         <button
           type="button"
           onClick={onRestart}
-          className="px-6 py-3 bg-indigo-600 text-white font-bold rounded-full hover:bg-indigo-700 transition-colors"
+          className="btn-tactile-primary px-6 py-3 font-bold rounded-2xl cursor-pointer"
         >
           {t('learning.cancel')}
         </button>
@@ -478,19 +476,38 @@ export function LearningScreen({
   }
 
   return (
-    <div className="flex flex-col h-full max-w-4xl mx-auto p-4 sm:p-6">
-      <div className="flex flex-wrap justify-between items-center gap-3 mb-6 sm:mb-8">
-        <h2 className="text-xl sm:text-2xl font-bold text-slate-700 whitespace-nowrap">{t('learning.title')}</h2>
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          {/* Quick voice engine switcher: AI Voice (cached/preloaded) vs Instant Browser TTS */}
-          <div className="inline-flex bg-slate-100 p-0.5 rounded-full border border-slate-200 text-xs font-bold">
+    <div className="flex flex-col h-full max-w-3xl mx-auto px-4 sm:px-6 py-5 sm:py-7 gap-4 sm:gap-5">
+      {/* Clean Sub-Header: Segmented Progress + Voice Mode + Safely Separated Skip & Exit */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="font-code px-3 py-1 rounded-full bg-[#F2EFFF] text-[#3525CD] border border-[#DFD8FF] font-bold text-xs sm:text-sm whitespace-nowrap">
+            {currentIndex + 1} / {words.length}
+          </span>
+          <div className="hidden sm:flex items-center gap-1.5" aria-hidden="true">
+            {words.slice(0, 12).map((_, idx) => (
+              <div
+                key={idx}
+                className={`h-2 rounded-full transition-all ${
+                  idx === currentIndex
+                    ? 'w-7 bg-[#3525CD]'
+                    : idx < currentIndex
+                      ? 'w-4 bg-[#006E4C]'
+                      : 'w-4 bg-[#DFDCF0]'
+                }`}
+              />
+            ))}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="inline-flex bg-[#F0ECF9] p-0.5 rounded-full border border-[#DFDCF0] text-xs font-bold">
             <button
               type="button"
               onClick={() => toggleAudioEngine('ai')}
-              className={`px-2.5 py-1.5 rounded-full flex items-center gap-1 transition-all ${
+              className={`px-2.5 py-1.5 rounded-full flex items-center gap-1 transition-all cursor-pointer ${
                 localAudioEngine === 'ai'
-                  ? 'bg-white text-indigo-600 shadow-sm'
-                  : 'text-slate-500 hover:text-slate-700'
+                  ? 'bg-white text-[#3525CD] shadow-xs'
+                  : 'text-[#464555] hover:text-[#1B1B24]'
               }`}
               title={t('learning.voice_ai_hint')}
             >
@@ -500,10 +517,10 @@ export function LearningScreen({
             <button
               type="button"
               onClick={() => toggleAudioEngine('browser')}
-              className={`px-2.5 py-1.5 rounded-full flex items-center gap-1 transition-all ${
+              className={`px-2.5 py-1.5 rounded-full flex items-center gap-1 transition-all cursor-pointer ${
                 localAudioEngine === 'browser'
-                  ? 'bg-white text-emerald-600 shadow-sm'
-                  : 'text-slate-500 hover:text-slate-700'
+                  ? 'bg-white text-[#006E4C] shadow-xs'
+                  : 'text-[#464555] hover:text-[#1B1B24]'
               }`}
               title={t('learning.voice_fast_hint')}
             >
@@ -513,20 +530,7 @@ export function LearningScreen({
           </div>
 
           <button
-            onClick={() => {
-              trackLearningAction({
-                action: 'abandon',
-                wordIndex: currentIndex,
-                totalWords: words.length,
-                teacherStyle,
-              });
-              onRestart();
-            }}
-            className="px-3 py-2 sm:px-4 sm:py-2 text-xs sm:text-sm font-bold text-slate-500 hover:text-slate-700 hover:bg-slate-200 bg-slate-100 rounded-full transition-colors whitespace-nowrap"
-          >
-            {t('learning.cancel')}
-          </button>
-          <button
+            type="button"
             onClick={() => {
               stopCurrentAudio();
               trackLearningAction({
@@ -537,144 +541,196 @@ export function LearningScreen({
               });
               onComplete();
             }}
-            className="px-3 py-2 sm:px-4 sm:py-2 text-xs sm:text-sm font-bold text-indigo-500 hover:text-indigo-700 hover:bg-indigo-100 bg-indigo-50 rounded-full transition-colors whitespace-nowrap"
+            className="px-3 py-1.5 text-xs sm:text-sm font-bold text-[#3525CD] hover:bg-[#F2EFFF] rounded-full transition-colors whitespace-nowrap cursor-pointer"
           >
             {t('learning.skip')}
           </button>
-          <div className="bg-indigo-100 text-indigo-700 px-3 py-2 sm:px-4 sm:py-2 rounded-full font-bold text-sm sm:text-lg whitespace-nowrap">
-            {currentIndex + 1} / {words.length}
-          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              trackLearningAction({
+                action: 'abandon',
+                wordIndex: currentIndex,
+                totalWords: words.length,
+                teacherStyle,
+              });
+              onRestart();
+            }}
+            className="w-9 h-9 rounded-full bg-white border border-[#DFDCF0] text-[#464555] hover:text-[#BA1A1A] hover:bg-red-50 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+            title={t('learning.cancel')}
+            aria-label={t('learning.cancel')}
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
+      </div>
+
+      {/* Subtle Teacher Gemini Companion Tip Strip (A+B Hybrid signature touch) */}
+      <div className="bg-white border border-[#E3E0F4] rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-xs">
+        <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#4F46E5] to-[#7C3AED] text-white flex items-center justify-center shrink-0">
+          <Mic className="w-4 h-4" />
+        </div>
+        <p className="text-xs sm:text-sm font-semibold text-[#1B1B24] leading-snug">
+          <span className="text-[#3525CD] font-bold">Teacher Gemini：</span>
+          {t('learning.teacher_tip', { word: word.word })}
+        </p>
       </div>
 
       {ttsFallbackNotice && localAudioEngine === 'ai' && (
         <div
           role="status"
-          className="mb-4 px-4 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-xs sm:text-sm font-medium text-center"
+          className="px-4 py-2.5 rounded-2xl bg-[#FFF4EC] border border-[#FFD7B8] text-[#6E3900] text-xs sm:text-sm font-medium text-center"
         >
           {t('learning.tts_fallback_notice')}
         </div>
       )}
 
+      {/* Main Flashcard Stage */}
       <div className="flex-1 flex items-center justify-center relative min-h-0">
         <AnimatePresence mode="wait">
           <motion.div
             key={currentIndex}
-            initial={{ opacity: 0, x: 50 }}
+            initial={{ opacity: 0, x: 36 }}
             animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -50 }}
-            className="w-full max-w-2xl bg-white rounded-[2rem] sm:rounded-[3rem] shadow-2xl p-6 sm:p-12 flex flex-col items-center text-center max-h-full overflow-y-auto"
+            exit={{ opacity: 0, x: -36 }}
+            transition={{ duration: 0.2 }}
+            className="card-edtech w-full rounded-3xl p-6 sm:p-10 flex flex-col items-center text-center"
           >
-            <div className="mb-4 sm:mb-6">
-              <span className="inline-block px-3 py-1 sm:px-4 sm:py-1 bg-slate-100 text-slate-500 rounded-full text-sm sm:text-lg font-medium mb-3 sm:mb-4">
+            {/* Top Metadata Row: POS + Syllable/Letter Breakdown */}
+            <div className="w-full flex items-center justify-between gap-2 mb-4">
+              <span className="inline-block px-3.5 py-1 bg-[#F2EFFF] text-[#3525CD] rounded-full text-xs sm:text-sm font-bold">
                 {word.partOfSpeech}
               </span>
-              <h1 className="text-5xl sm:text-7xl font-bold text-slate-900 mb-2 sm:mb-4 tracking-tight">{word.word}</h1>
-              <p className="text-2xl sm:text-3xl text-indigo-600 font-medium">{word.translation}</p>
+              <span className="font-code text-xs sm:text-sm text-[#464555] font-medium">
+                {formatLetterGuide(word.word)}
+              </span>
             </div>
 
-            <div className="flex items-center gap-4 mb-6 sm:mb-10">
+            <div className="mb-6 sm:mb-7 space-y-2">
+              <h1 className="font-display text-4xl sm:text-6xl font-extrabold text-[#1B1B24] tracking-tight break-words">
+                {word.word}
+              </h1>
+              <p className="text-xl sm:text-2xl text-[#3525CD] font-bold">{word.translation}</p>
+            </div>
+
+            {/* Explicitly LABELED Tactile Audio Controls (solves P0 unlabeled icon-only buttons) */}
+            <div className="flex flex-wrap items-center justify-center gap-3 mb-6 sm:mb-8 w-full">
               <button
+                type="button"
                 onClick={handlePronounceWord}
                 disabled={loadingTarget === 'word'}
-                className="w-16 h-16 sm:w-20 sm:h-20 bg-indigo-50 text-indigo-600 rounded-full flex items-center justify-center hover:bg-indigo-100 transition-colors disabled:opacity-50 flex-shrink-0"
-                title={t('learning.pronounce')}
-                aria-label={t('learning.pronounce')}
+                className="btn-tactile-soft-indigo inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl font-bold text-sm sm:text-base disabled:opacity-50 min-w-[132px] cursor-pointer"
               >
                 {loadingTarget === 'word' ? (
-                  <Loader2 className="w-8 h-8 sm:w-10 sm:h-10 animate-spin" />
+                  <Loader2 className="w-5 h-5 animate-spin shrink-0" />
                 ) : (
-                  <Volume2 className="w-8 h-8 sm:w-10 sm:h-10" />
+                  <Volume2 className="w-5 h-5 shrink-0" />
                 )}
+                <span>{t('learning.pronounce')}</span>
               </button>
+
               <button
+                type="button"
                 onClick={playTeacherScript}
                 disabled={loadingTarget === 'script'}
-                className="w-16 h-16 sm:w-20 sm:h-20 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center hover:bg-emerald-100 transition-colors disabled:opacity-50 flex-shrink-0"
-                title={t('learning.explanation')}
-                aria-label={t('learning.explanation')}
+                className="btn-tactile-soft-amber inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl font-bold text-sm sm:text-base disabled:opacity-50 min-w-[132px] cursor-pointer"
               >
                 {loadingTarget === 'script' ? (
-                  <Loader2 className="w-8 h-8 sm:w-10 sm:h-10 animate-spin" />
+                  <Loader2 className="w-5 h-5 animate-spin shrink-0" />
                 ) : (
-                  <Play className="w-8 h-8 sm:w-10 sm:h-10 ml-1" />
+                  <Sparkles className="w-5 h-5 text-[#FE932C] shrink-0" />
                 )}
+                <span>{t('learning.explanation')}</span>
               </button>
+
               {isPlaying && (
                 <button
                   type="button"
                   onClick={stopCurrentAudio}
-                  className="w-12 h-12 sm:w-14 sm:h-14 bg-red-50 text-red-500 rounded-full flex items-center justify-center hover:bg-red-100 transition-colors flex-shrink-0"
-                  title={t('learning.stop')}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-3 bg-red-50 text-[#BA1A1A] border border-red-200 rounded-2xl font-bold text-sm hover:bg-red-100 transition-colors cursor-pointer"
                   aria-label={t('learning.stop')}
                 >
-                  <Square className="w-5 h-5 fill-current" />
+                  <Square className="w-4 h-4 fill-current" />
+                  <span>{t('learning.shortcuts.stop')}</span>
                 </button>
               )}
             </div>
 
-            <div className="w-full bg-slate-50 rounded-2xl sm:rounded-3xl p-5 sm:p-8 text-left border border-slate-100">
-              <div className="flex justify-between items-start mb-2 sm:mb-4">
-                <h3 className="text-lg sm:text-xl font-bold text-slate-400 uppercase tracking-wider">{t('learning.example')}</h3>
+            {/* Example Sentence Card */}
+            <div className="w-full bg-[#F5F2FF] rounded-2xl p-4 sm:p-6 text-left border border-[#E3E0F4]">
+              <div className="flex flex-wrap justify-between items-center gap-2 mb-2.5">
+                <h3 className="text-xs sm:text-sm font-bold text-[#3525CD] uppercase tracking-wider">
+                  {t('learning.example')}
+                </h3>
                 <button
+                  type="button"
                   onClick={handlePlayExample}
                   disabled={loadingTarget === 'example'}
-                  className="text-indigo-500 hover:text-indigo-700 disabled:opacity-50 flex-shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#D5CEFF] text-[#3525CD] hover:bg-[#F2EFFF] rounded-full text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
                   aria-label={t('learning.example_audio')}
                 >
                   {loadingTarget === 'example' ? (
-                    <Loader2 className="w-5 h-5 sm:w-6 sm:h-6 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
-                    <Volume2 className="w-5 h-5 sm:w-6 sm:h-6" />
+                    <Play className="w-3.5 h-3.5 fill-current" />
                   )}
+                  <span>{t('learning.listen_example')}</span>
                 </button>
               </div>
-              <p className="text-xl sm:text-2xl text-slate-800 font-medium mb-2 sm:mb-3 leading-relaxed">{word.exampleSentence}</p>
-              <p className="text-lg sm:text-xl text-slate-500">{word.exampleTranslation}</p>
+              <p className="text-base sm:text-xl text-[#1B1B24] font-semibold mb-1.5 leading-relaxed">
+                {word.exampleSentence}
+              </p>
+              <p className="text-sm sm:text-base text-[#464555]">{word.exampleTranslation}</p>
             </div>
           </motion.div>
         </AnimatePresence>
       </div>
 
-      <div className="flex justify-between items-center mt-4 sm:mt-8 gap-4">
+      {/* Balanced Bottom Thumb Navigation */}
+      <div className="flex items-center justify-between gap-3 pt-1">
         <button
+          type="button"
           onClick={handlePrev}
           disabled={currentIndex === 0}
-          className="p-4 sm:p-6 bg-white rounded-full shadow-md text-slate-600 hover:bg-slate-50 disabled:opacity-30 transition-all flex-shrink-0"
+          className="btn-tactile-outline flex-1 sm:flex-none px-5 sm:px-7 py-3.5 rounded-2xl font-bold text-sm sm:text-base disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 cursor-pointer"
           aria-label={t('learning.prev')}
         >
-          <ChevronLeft className="w-6 h-6 sm:w-8 h-8" />
+          <ChevronLeft className="w-5 h-5" />
+          <span>{t('learning.prev')}</span>
         </button>
+
         <button
+          type="button"
           onClick={handleNext}
-          className="flex-1 sm:flex-none px-6 sm:px-10 py-4 sm:py-5 bg-indigo-600 text-white text-xl sm:text-2xl font-bold rounded-full shadow-lg shadow-indigo-200 hover:bg-indigo-700 transition-all flex items-center justify-center gap-2"
+          className="btn-tactile-primary flex-1 sm:flex-none px-6 sm:px-10 py-3.5 rounded-2xl text-base sm:text-lg font-bold flex items-center justify-center gap-2 cursor-pointer"
         >
-          {currentIndex === words.length - 1 ? t('learning.complete') : t('learning.next')}
-          <ChevronRight className="w-6 h-6 sm:w-8 h-8" />
+          <span>{currentIndex === words.length - 1 ? t('learning.complete') : t('learning.next')}</span>
+          <ChevronRight className="w-5 h-5" />
         </button>
       </div>
 
-      {/* Desktop keyboard shortcut hints */}
-      <div className="hidden sm:flex flex-wrap items-center justify-center gap-4 mt-4 text-xs text-slate-400">
+      {/* Readable WCAG AA+ Desktop Keyboard Shortcut Hints */}
+      <div className="hidden sm:flex flex-wrap items-center justify-center gap-4 text-xs text-[#464555] font-medium">
         <span className="inline-flex items-center gap-1">
-          <kbd className="px-1.5 py-0.5 bg-white border border-slate-200 rounded font-mono text-slate-500">←</kbd>
-          <kbd className="px-1.5 py-0.5 bg-white border border-slate-200 rounded font-mono text-slate-500">→</kbd>
+          <kbd className="font-code px-1.5 py-0.5 bg-white border border-[#C7C4D8] rounded text-[#1B1B24]">←</kbd>
+          <kbd className="font-code px-1.5 py-0.5 bg-white border border-[#C7C4D8] rounded text-[#1B1B24]">→</kbd>
           <span>{t('learning.shortcuts.nav')}</span>
         </span>
         <span className="inline-flex items-center gap-1">
-          <kbd className="px-1.5 py-0.5 bg-white border border-slate-200 rounded font-mono text-slate-500">Space</kbd>
+          <kbd className="font-code px-1.5 py-0.5 bg-white border border-[#C7C4D8] rounded text-[#1B1B24]">Space</kbd>
           <span>{t('learning.shortcuts.pronounce')}</span>
         </span>
         <span className="inline-flex items-center gap-1">
-          <kbd className="px-1.5 py-0.5 bg-white border border-slate-200 rounded font-mono text-slate-500">E</kbd>
+          <kbd className="font-code px-1.5 py-0.5 bg-white border border-[#C7C4D8] rounded text-[#1B1B24]">E</kbd>
           <span>{t('learning.shortcuts.example')}</span>
         </span>
         <span className="inline-flex items-center gap-1">
-          <kbd className="px-1.5 py-0.5 bg-white border border-slate-200 rounded font-mono text-slate-500">T</kbd>
+          <kbd className="font-code px-1.5 py-0.5 bg-white border border-[#C7C4D8] rounded text-[#1B1B24]">T</kbd>
           <span>{t('learning.shortcuts.explain')}</span>
         </span>
         <span className="inline-flex items-center gap-1">
-          <kbd className="px-1.5 py-0.5 bg-white border border-slate-200 rounded font-mono text-slate-500">Esc</kbd>
+          <kbd className="font-code px-1.5 py-0.5 bg-white border border-[#C7C4D8] rounded text-[#1B1B24]">Esc</kbd>
           <span>{t('learning.shortcuts.stop')}</span>
         </span>
       </div>

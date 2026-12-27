@@ -18,7 +18,13 @@
     "logging_in": "正在開啟 Google 登入...",
     "popup_blocked": "無法開啟 Google 登入視窗，請確認瀏覽器未封鎖彈出式視窗，或重新整理頁面後再試一次。",
     "popup_closed": "您已關閉 Google 登入視窗，若要繼續學習請重新點擊登入。",
-    "login_failed": "Google 登入失敗，請稍後再試一次。"
+    "login_failed": "Google 登入失敗，請稍後再試一次。",
+    "badge_audience": "國小至國中專屬 · 支援 7 國語言介面",
+    "badge_daily": "每日 5 分鐘輕鬆開口",
+    "preview_title": "Teacher Gemini 陪學預覽",
+    "preview_streak": "AI 即時語音互動",
+    "preview_ai_badge": "AI 即時語音",
+    "no_signup_hint": "無需繁瑣註冊 · 支援電腦與平板手機同步學習"
   },
   "setup": {
     "title": "AI單字家教",
@@ -85,7 +91,19 @@
       "save": "儲存",
       "saving": "儲存中...",
       "back": "返回"
-    }
+    },
+    "greeting": "準備好開始今天的單字課了嗎？",
+    "est_minutes": "約 {{minutes}} 分鐘",
+    "quick_picks_label": "快速選擇熱門主題",
+    "quick_topics": [
+      "學校生活與文具",
+      "動物世界",
+      "美食與點餐",
+      "旅遊交通"
+    ],
+    "photo_hint": "拍下課本或考卷上的單字表，AI 會自動辨識英文與中文解釋。",
+    "text_hint": "每行輸入一個單字，可附中文翻譯（例如：library 圖書館）。",
+    "image_required_hint": "請先拍攝或上傳一張清晰的單字表照片"
   },
   "learning": {
     "title": "單字學習",
@@ -110,7 +128,9 @@
     },
     "example_audio": "播放例句發音",
     "stop": "停止播放",
-    "tts_fallback_notice": "AI 語音額度暫時受限，已自動改用瀏覽器極速發音"
+    "tts_fallback_notice": "AI 語音額度暫時受限，已自動改用瀏覽器極速發音",
+    "teacher_tip": "跟著唸唸看「{{word}}」，注意每個音節的發音喔！",
+    "listen_example": "唸例句"
   },
   "speaking": {
     "title": "即時語音口說測驗",
@@ -143,7 +163,13 @@
       "sent_repeat": "已請老師再唸一次題目...",
       "sent_hint": "已請老師提供拼字提示...",
       "sent_skip": "已請老師跳過並進入下一題..."
-    }
+    },
+    "your_turn": "輪到你說囉！",
+    "teacher_turn": "Teacher Gemini 出題中…",
+    "prompt_title": "請說出「{{meaning}}」的英文並逐字拼出",
+    "letters_count": "{{count}} 個字母",
+    "finished_encouragement": "你的發音越來越自然了！接下來只要完成筆試小測驗，就能解鎖今天的學習報告囉！",
+    "word_needs_practice": "可再加強"
   },
   "written": {
     "title": "筆試測驗",
@@ -157,7 +183,12 @@
     "correct": "答對了！",
     "wrong": "答錯了",
     "correct_is": "正確答案是：",
-    "retry": "重新產生試卷"
+    "retry": "重新產生試卷",
+    "type_mc": "單選題",
+    "type_fill": "填空題",
+    "read_aloud": "朗讀題目",
+    "letters_hint": "提示：{{count}} 個字母",
+    "keyboard_hint": "支援鍵盤 1–4 快速作答 · Enter 進入下一題"
   },
   "report": {
     "title": "學習成果報告",
@@ -182,7 +213,20 @@
       "failed": "同步至 Google 日曆失敗，您的成績單已保留，可點此重試。",
       "reauth_button": "重新授權並補存至日曆",
       "retry_button": "重試同步至日曆"
-    }
+    },
+    "hero_congrats": "太棒了！完成今日單字挑戰",
+    "mastery_summary": "已掌握 {{mastered}} / {{total}} 個單字，再練熟 {{weak}} 個就滿分！",
+    "mastery_all_clear": "太強了！全部 {{total}} 個單字都已完全掌握！",
+    "mastery_label": "單字熟練度",
+    "needs_review_count": "{{count}} 個單字需加強",
+    "all_mastered_badge": "全部達標",
+    "next_review_title": "下次複習重點",
+    "next_review_action": "立即重練",
+    "listen_word": "聽發音",
+    "status_mastered": "已掌握",
+    "status_review": "需加強",
+    "speaking_great": "表現優異",
+    "speaking_good": "持續進步"
   },
   "app": {
     "steps": {
@@ -218,7 +262,8 @@
     },
     "version": {
       "new_available": "有新版本，點此更新"
-    }
+    },
+    "step_of": "步驟 {{current}}/{{total}}"
   },
   "calendar": {
     "event_title": "單字測驗: {{topic}} - 成績: {{score}}分",
@@ -287,7 +332,19 @@
       "auto_summary_title": "目前實際啟用模型",
       "flashcard_voice_label": "單字卡發音引擎",
       "volume_level_label": "音量"
-    }
+    },
+    "tier1_badge": "步驟 1 · 家長設定",
+    "tier2_badge": "常用體驗",
+    "tier2_title": "老師個性與語音體驗",
+    "tier3_title": "進階模型與雲端同步",
+    "tier3_expand": "展開進階設定",
+    "tier3_collapse": "收合進階設定",
+    "verified_badge": "已填寫金鑰",
+    "show_key": "顯示金鑰",
+    "hide_key": "隱藏金鑰",
+    "preview_voice": "試聽",
+    "test_volume": "測試音量",
+    "auto_summary_short": "自動最佳化"
   },
   "mic_check": {
     "title": "麥克風檢查",

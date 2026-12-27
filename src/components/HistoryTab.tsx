@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Trash2, Edit2, Play, ChevronLeft, Save, Loader2 } from 'lucide-react';
+import { Trash2, Edit2, Play, ChevronLeft, Save, Loader2, BookOpen } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { CustomList, Word } from '../types';
 import { getCustomLists, deleteCustomList, updateCustomList } from '../services/history';
@@ -29,13 +29,16 @@ export function HistoryTab({ onStartTest }: Props) {
 
   const handleEdit = (list: CustomList) => {
     setEditingList(list);
-    setEditText(list.words.map(w => w.word).join('\n'));
+    setEditText(list.words.map((w) => w.word).join('\n'));
   };
 
   const handleSaveEdit = async () => {
     if (!editingList) return;
-    
-    const newWordsList = editText.split('\n').map(w => w.trim()).filter(w => w);
+
+    const newWordsList = editText
+      .split('\n')
+      .map((w) => w.trim())
+      .filter((w) => w);
     if (newWordsList.length === 0) {
       alert(t('setup.errors.text_no_words'));
       return;
@@ -43,7 +46,6 @@ export function HistoryTab({ onStartTest }: Props) {
 
     setIsSaving(true);
     try {
-      // Fetch details for the new list of words
       const filledWords = await fillWordDetails(newWordsList, i18n.language);
       updateCustomList(editingList.id, { words: filledWords, title: editingList.title });
       setLists(getCustomLists());
@@ -80,48 +82,82 @@ export function HistoryTab({ onStartTest }: Props) {
     }
   };
 
+  const formatDate = (timestamp: number) => {
+    try {
+      return new Intl.DateTimeFormat(i18n.language === 'zh-Hant' ? 'zh-TW' : i18n.language, {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(new Date(timestamp));
+    } catch {
+      return new Date(timestamp).toLocaleDateString();
+    }
+  };
+
   if (editingList) {
     return (
       <div className="space-y-4">
-        <div className="flex items-center gap-4 mb-6">
-          <button 
+        <div className="flex items-center gap-3 mb-4">
+          <button
+            type="button"
             onClick={() => setEditingList(null)}
             disabled={isSaving}
-            className="p-2 hover:bg-slate-100 rounded-full transition-colors disabled:opacity-50"
+            className="w-10 h-10 bg-[#F5F2FF] hover:bg-[#E7E1FF] rounded-full flex items-center justify-center transition-colors disabled:opacity-50 cursor-pointer shrink-0"
             aria-label={t('setup.history.back')}
           >
-            <ChevronLeft className="w-6 h-6 text-slate-600" />
+            <ChevronLeft className="w-5 h-5 text-[#3525CD]" />
           </button>
-          <input 
+          <input
             type="text"
-            value={editingList.source === 'topic' && editingList.level && editingList.topic && 
-                  (editingList.title === `[${editingList.level}] ${editingList.topic}` || editingList.title.startsWith(`[${editingList.level}] ${editingList.topic}`))
-                  ? `[${editingList.level === '國一上學期' || editingList.level === '중학교 1학년 1학기' || editingList.level === 'Grade 7 Semester 1' || editingList.level === '중학교 1학년 1學期' ? t('setup.defaults.level') : editingList.level}] ${editingList.topic === '學校生活與文具' || editingList.topic === 'School Life & Stationery' || editingList.topic === '학교 生活과 文具類' || editingList.topic === '학교 생활과 문구류' ? t('setup.defaults.topic') : editingList.topic}`
-                  : editingList.title}
+            value={
+              editingList.source === 'topic' &&
+              editingList.level &&
+              editingList.topic &&
+              (editingList.title === `[${editingList.level}] ${editingList.topic}` ||
+                editingList.title.startsWith(`[${editingList.level}] ${editingList.topic}`))
+                ? `[${
+                    editingList.level === '國一上學期' ||
+                    editingList.level === '중학교 1학년 1학기' ||
+                    editingList.level === 'Grade 7 Semester 1' ||
+                    editingList.level === '중학교 1학년 1學期'
+                      ? t('setup.defaults.level')
+                      : editingList.level
+                  }] ${
+                    editingList.topic === '學校生活與文具' ||
+                    editingList.topic === 'School Life & Stationery' ||
+                    editingList.topic === '학교 生活과 文具類' ||
+                    editingList.topic === '학교 생활과 문구류'
+                      ? t('setup.defaults.topic')
+                      : editingList.topic
+                  }`
+                : editingList.title
+            }
             onChange={(e) => handleTitleChange(e.target.value)}
             disabled={isSaving}
-            className="flex-1 text-xl font-bold bg-transparent border-b-2 border-indigo-200 focus:border-indigo-500 outline-none px-2 py-1 disabled:opacity-50"
+            className="flex-1 min-w-0 text-lg font-bold bg-transparent border-b-2 border-[#D5CEFF] focus:border-[#4F46E5] outline-none px-2 py-1 disabled:opacity-50 text-[#1B1B24]"
           />
-          <button 
+          <button
+            type="button"
             onClick={handleSaveEdit}
             disabled={isSaving}
-            className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors disabled:opacity-50"
+            className="btn-tactile-primary flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold disabled:opacity-50 shrink-0 cursor-pointer"
           >
             {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-            {isSaving ? t('setup.history.saving') : t('setup.history.save')}
+            <span>{isSaving ? t('setup.history.saving') : t('setup.history.save')}</span>
           </button>
         </div>
 
         <div className="space-y-2">
-          <label className="block text-sm font-medium text-slate-700">{t('setup.history.edit_title')}</label>
+          <label className="block text-sm font-bold text-[#1B1B24]">{t('setup.history.edit_title')}</label>
           <textarea
             value={editText}
             onChange={(e) => setEditText(e.target.value)}
             disabled={isSaving}
-            className="w-full h-64 text-lg p-4 border-2 border-slate-200 rounded-2xl focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 outline-none transition-all resize-none bg-white font-mono disabled:opacity-50"
+            className="w-full h-56 text-base p-4 border-2 border-[#D8D4EB] rounded-2xl focus:border-[#4F46E5] focus:ring-4 focus:ring-[#4F46E5]/15 outline-none transition-all resize-none bg-white font-code disabled:opacity-50"
             placeholder={t('setup.text_placeholder')}
           />
-          <p className="text-sm text-slate-500">{t('setup.history.edit_ai_hint')}</p>
+          <p className="text-xs sm:text-sm text-[#464555]">{t('setup.history.edit_ai_hint')}</p>
         </div>
       </div>
     );
@@ -129,57 +165,89 @@ export function HistoryTab({ onStartTest }: Props) {
 
   if (lists.length === 0) {
     return (
-      <div className="text-center py-12 text-slate-500">
-        <p>{t('setup.history.empty')}</p>
-        <p className="text-sm mt-2">{t('setup.history.empty_hint')}</p>
+      <div className="text-center py-10 px-4 bg-[#FCF8FF] rounded-2xl border border-dashed border-[#D8D4EB] space-y-2">
+        <div className="w-12 h-12 mx-auto rounded-2xl bg-[#F2EFFF] text-[#3525CD] flex items-center justify-center">
+          <BookOpen className="w-6 h-6" />
+        </div>
+        <p className="font-bold text-[#1B1B24]">{t('setup.history.empty')}</p>
+        <p className="text-xs sm:text-sm text-[#464555] max-w-md mx-auto">{t('setup.history.empty_hint')}</p>
       </div>
     );
   }
 
   return (
-    <div className="space-y-4 max-h-[60vh] overflow-y-auto pr-2">
-      {lists.map(list => (
-        <div key={list.id} className="bg-white border-2 border-slate-100 rounded-2xl p-5 hover:border-indigo-100 transition-colors">
-          <div className="flex justify-between items-start mb-4">
-            <div>
-              <h3 className="text-lg font-bold text-slate-800">
-                {list.source === 'topic' && list.level && list.topic && 
-                 (list.title === `[${list.level}] ${list.topic}` || list.title.startsWith(`[${list.level}] ${list.topic}`)) 
-                  ? `[${list.level === '國一上學期' || list.level === '중학교 1학년 1學期' || list.level === '중학교 1학년 1학기' || list.level === 'Grade 7 Semester 1' ? t('setup.defaults.level') : list.level}] ${list.topic === '學校生活與文具' || list.topic === 'School Life & Stationery' || list.topic === '學校生活與文具' || list.topic === '학교 생활과 문구류' ? t('setup.defaults.topic') : list.topic}`
-                  : list.title}
-              </h3>
-              <p className="text-sm text-slate-500 mt-1">
-                {new Date(list.createdAt).toLocaleString(i18n.language === 'zh-Hant' ? 'zh-TW' : i18n.language, {})} · {t('setup.units.word_count_only', { count: list.words.length })}
-              </p>
-            </div>
-            <div className="flex gap-2">
-              <button 
-                onClick={() => handleEdit(list)}
-                className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-full transition-colors"
-                title={t('setup.history.edit_label')}
-                aria-label={t('setup.history.edit_label')}
-              >
-                <Edit2 className="w-5 h-5" />
-              </button>
-              <button 
-                onClick={() => handleDelete(list.id)}
-                className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-full transition-colors"
-                title={t('setup.history.delete_label')}
-                aria-label={t('setup.history.delete_label')}
-              >
-                <Trash2 className="w-5 h-5" />
-              </button>
-            </div>
-          </div>
-          <button 
-            onClick={() => onStartTest(list.words, list.title, t('setup.history_label'))}
-            className="w-full py-3 bg-indigo-50 text-indigo-700 font-bold rounded-xl hover:bg-indigo-100 transition-colors flex items-center justify-center gap-2"
+    <div className="space-y-3.5 max-h-[55vh] overflow-y-auto pr-1">
+      {lists.map((list) => {
+        const displayTitle =
+          list.source === 'topic' &&
+          list.level &&
+          list.topic &&
+          (list.title === `[${list.level}] ${list.topic}` ||
+            list.title.startsWith(`[${list.level}] ${list.topic}`))
+            ? `[${
+                list.level === '國一上學期' ||
+                list.level === '중학교 1학년 1學期' ||
+                list.level === '중학교 1학년 1학기' ||
+                list.level === 'Grade 7 Semester 1'
+                  ? t('setup.defaults.level')
+                  : list.level
+              }] ${
+                list.topic === '學校生活與文具' ||
+                list.topic === 'School Life & Stationery' ||
+                list.topic === '학교 생활과 문구류'
+                  ? t('setup.defaults.topic')
+                  : list.topic
+              }`
+            : list.title;
+
+        return (
+          <div
+            key={list.id}
+            className="bg-[#FCF8FF] border border-[#E3E0F4] rounded-2xl p-4 sm:p-5 hover:border-[#C2B8FF] transition-colors space-y-3.5"
           >
-            <Play className="w-4 h-4" />
-            {t('setup.history.start_test')}
-          </button>
-        </div>
-      ))}
+            <div className="flex justify-between items-start gap-3">
+              <div className="min-w-0 space-y-1">
+                <h3 className="font-display text-base sm:text-lg font-bold text-[#1B1B24] truncate">{displayTitle}</h3>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-[#464555] font-medium">
+                  <span>{formatDate(list.createdAt)}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="px-2 py-0.5 rounded-full bg-[#F2EFFF] text-[#3525CD] font-bold">
+                    {t('setup.units.word_count_only', { count: list.words.length })}
+                  </span>
+                </div>
+              </div>
+              <div className="flex gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleEdit(list)}
+                  className="w-9 h-9 text-[#464555] hover:text-[#3525CD] hover:bg-[#F2EFFF] rounded-xl flex items-center justify-center transition-colors cursor-pointer"
+                  title={t('setup.history.edit_label')}
+                  aria-label={t('setup.history.edit_label')}
+                >
+                  <Edit2 className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDelete(list.id)}
+                  className="w-9 h-9 text-[#464555] hover:text-[#BA1A1A] hover:bg-red-50 rounded-xl flex items-center justify-center transition-colors cursor-pointer"
+                  title={t('setup.history.delete_label')}
+                  aria-label={t('setup.history.delete_label')}
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onStartTest(list.words, list.title, t('setup.history_label'))}
+              className="btn-tactile-soft-indigo w-full py-2.5 px-4 font-bold text-sm rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              <span>{t('setup.start_button')}</span>
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
 }

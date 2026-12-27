@@ -9,6 +9,8 @@ interface Props {
   isReady?: boolean;
 }
 
+const WAVE_MULTIPLIERS = [0.35, 0.6, 0.9, 1.0, 0.85, 0.55, 0.35];
+
 export function MicCheckScreen({ onComplete, onSkip, isReady = true }: Props) {
   const { t } = useTranslation();
   const [micLevel, setMicLevel] = useState(0);
@@ -52,28 +54,28 @@ export function MicCheckScreen({ onComplete, onSkip, isReady = true }: Props) {
   const startMic = async (deviceId?: string) => {
     stopMic();
     try {
-      const constraints = { 
-        audio: deviceId ? { deviceId: { exact: deviceId } } : true 
+      const constraints = {
+        audio: deviceId ? { deviceId: { exact: deviceId } } : true,
       };
       const stream = await navigator.mediaDevices.getUserMedia(constraints);
       if (!isMountedRef.current) {
-        stream.getTracks().forEach(track => track.stop());
+        stream.getTracks().forEach((track) => track.stop());
         return;
       }
       micStreamRef.current = stream;
-      
+
       let audioCtx: AudioContext;
       try {
         audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 16000 });
-      } catch (e) {
+      } catch {
         audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
       }
       audioContextRef.current = audioCtx;
-      
+
       if (audioCtx.state === 'suspended') {
         await audioCtx.resume();
       }
-      
+
       const source = audioCtx.createMediaStreamSource(stream);
       const analyser = audioCtx.createAnalyser();
       analyser.fftSize = 256;
@@ -82,43 +84,43 @@ export function MicCheckScreen({ onComplete, onSkip, isReady = true }: Props) {
       analyserRef.current = analyser;
 
       if (devices.length === 0) {
-        navigator.mediaDevices.enumerateDevices().then(allDevices => {
-          const audioInputs = allDevices.filter(d => d.kind === 'audioinput');
+        navigator.mediaDevices.enumerateDevices().then((allDevices) => {
+          const audioInputs = allDevices.filter((d) => d.kind === 'audioinput');
           setDevices(audioInputs);
           if (!deviceId) {
             setSelectedDeviceId(stream.getTracks()[0].getSettings().deviceId || '');
           }
         });
       }
-      
+
       setIsInitializing(false);
-      
+
       const bufferLength = analyser.frequencyBinCount;
       const dataArray = new Uint8Array(bufferLength);
-      
+
       const updateLevel = () => {
         if (!analyserRef.current) return;
         analyserRef.current.getByteFrequencyData(dataArray);
-        
+
         let sum = 0;
         for (let i = 0; i < bufferLength; i++) {
           sum += dataArray[i];
         }
         const average = sum / bufferLength;
-        
+
         const normalized = average / 255;
-        const sensitvityBoost = Math.sqrt(normalized) * 100;
-        const currentLevel = Math.min(100, sensitvityBoost * 1.5);
+        const sensitivityBoost = Math.sqrt(normalized) * 100;
+        const currentLevel = Math.min(100, sensitivityBoost * 1.5);
         setMicLevel(currentLevel);
 
         if (currentLevel > 20 && !hasDetectedSoundRef.current) {
           hasDetectedSoundRef.current = true;
           setHasDetectedSound(true);
         }
-        
+
         animationFrameRef.current = requestAnimationFrame(updateLevel);
       };
-      
+
       updateLevel();
     } catch (err) {
       if (isMountedRef.current) {
@@ -128,17 +130,17 @@ export function MicCheckScreen({ onComplete, onSkip, isReady = true }: Props) {
   };
 
   const handleError = (err: any) => {
-    console.error("Mic access failed", err);
+    console.error('Mic access failed', err);
     let key = 'error_generic';
-    
+
     if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
-      key = "error_denied";
+      key = 'error_denied';
     } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
-      key = "error_not_found";
+      key = 'error_not_found';
     } else if (err.name === 'NotReadableError' || err.name === 'TrackStartError') {
-      key = "error_occupied";
+      key = 'error_occupied';
     }
-    
+
     setErrorKey(key);
     setIsInitializing(false);
     trackMicCheck({
@@ -168,7 +170,7 @@ export function MicCheckScreen({ onComplete, onSkip, isReady = true }: Props) {
     }
     analyserRef.current = null;
     if (micStreamRef.current) {
-      micStreamRef.current.getTracks().forEach(track => track.stop());
+      micStreamRef.current.getTracks().forEach((track) => track.stop());
       micStreamRef.current = null;
     }
     if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
@@ -178,61 +180,101 @@ export function MicCheckScreen({ onComplete, onSkip, isReady = true }: Props) {
   };
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-[60vh] max-w-xl mx-auto p-6 md:p-12 text-center">
-      <div className="bg-white rounded-3xl shadow-xl p-8 md:p-12 w-full space-y-8 border border-slate-100">
-        <div className="space-y-4">
-          <div className={`inline-flex items-center justify-center w-20 h-20 rounded-full mb-2 transition-colors ${
-            hasDetectedSound ? 'bg-emerald-100' : 'bg-indigo-100'
-          }`}>
-            {hasDetectedSound ? (
-              <CheckCircle2 className="w-10 h-10 text-emerald-600" />
-            ) : (
-              <Mic className="w-10 h-10 text-indigo-600" />
-            )}
-          </div>
-          <h2 className="text-3xl font-bold text-slate-800">
-            {!isReady ? t('mic_check.preparing_content') : (hasDetectedSound ? t('mic_check.success') : t('mic_check.title'))}
+    <div className="flex flex-col items-center justify-center min-h-[70vh] max-w-xl mx-auto px-4 sm:px-6 py-8 text-center">
+      <div className="card-edtech rounded-3xl p-6 sm:p-10 w-full space-y-7">
+        {/* Status Pill & Heading */}
+        <div className="space-y-3">
+          {hasDetectedSound && (
+            <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#BEFFDC] text-[#003825] text-xs sm:text-sm font-bold">
+              <CheckCircle2 className="w-4 h-4" />
+              <span>{t('mic_check.success')}</span>
+            </span>
+          )}
+          <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-[#1B1B24]">
+            {!isReady
+              ? t('mic_check.preparing_content')
+              : hasDetectedSound
+                ? t('mic_check.success')
+                : t('mic_check.title')}
           </h2>
-          <p className="text-slate-500 text-lg">
-            {!isReady 
+          <p className="text-[#464555] text-sm sm:text-base leading-relaxed">
+            {!isReady
               ? t('mic_check.preparing_teacher')
-              : (hasDetectedSound 
-                  ? t('mic_check.sound_detected_desc') 
-                  : t('mic_check.instruction'))}
+              : hasDetectedSound
+                ? t('mic_check.sound_detected_desc')
+                : t('mic_check.instruction')}
           </p>
         </div>
 
+        {/* Live Voice Orb & Interactive Waveform */}
         {errorKey ? (
-          <div className="bg-red-50 p-6 rounded-2xl flex flex-col items-center gap-4 border border-red-100 text-center">
+          <div className="bg-red-50 p-5 rounded-2xl flex flex-col items-center gap-4 border border-red-200 text-center">
             <div className="flex items-start gap-3 text-left w-full">
               <AlertCircle className="w-6 h-6 text-red-600 shrink-0 mt-0.5" />
-              <div className="space-y-2">
-                <p className="text-red-800 font-bold">{t('mic_check.error_permissions_title')}</p>
-                <p className="text-red-700 text-sm leading-relaxed">{t(`mic_check.${errorKey}`)}</p>
-                <p className="text-slate-500 text-xs italic">
-                  {t('mic_check.error_dev_tip')}
-                </p>
+              <div className="space-y-1.5">
+                <p className="text-red-900 font-bold text-sm sm:text-base">{t('mic_check.error_permissions_title')}</p>
+                <p className="text-red-800 text-xs sm:text-sm leading-relaxed">{t(`mic_check.${errorKey}`)}</p>
+                <p className="text-[#464555] text-xs">{t('mic_check.error_dev_tip')}</p>
               </div>
             </div>
             <button
+              type="button"
               onClick={handleRetry}
-              className="w-full py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-colors shadow-lg shadow-red-100 flex items-center justify-center gap-2"
+              className="w-full py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
               <Activity className="w-5 h-5" />
-              {t('mic_check.retry')}
+              <span>{t('mic_check.retry')}</span>
             </button>
           </div>
         ) : (
           <div className="space-y-6">
-            {devices.length > 1 && (
-              <div className="text-left space-y-2">
-                <label className="text-xs font-bold text-slate-400 uppercase tracking-wider ml-1">{t('mic_check.select_device')}</label>
-                <select 
+            <div className="flex flex-col items-center gap-4">
+              <div
+                className={`w-24 h-24 rounded-full flex items-center justify-center border-4 transition-all ${
+                  hasDetectedSound
+                    ? 'bg-[#006E4C] border-[#BEFFDC] text-white shadow-[0_0_28px_rgba(0,110,76,0.28)]'
+                    : 'bg-[#3525CD] border-[#DFD8FF] text-white shadow-[0_0_28px_rgba(53,37,205,0.22)]'
+                }`}
+              >
+                {hasDetectedSound ? <CheckCircle2 className="w-11 h-11" /> : <Mic className="w-10 h-10" />}
+              </div>
+
+              {/* 7-Bar Live Soundwave */}
+              <div className="flex items-center justify-center gap-1.5 h-10" aria-hidden="true">
+                {WAVE_MULTIPLIERS.map((mult, idx) => {
+                  const barHeight = Math.max(18, Math.min(100, (micLevel > 5 ? micLevel : 18) * mult + 12));
+                  return (
+                    <div
+                      key={idx}
+                      className={`w-2 rounded-full transition-all duration-75 ${
+                        hasDetectedSound
+                          ? idx % 2 === 0
+                            ? 'bg-[#006E4C]'
+                            : 'bg-[#3525CD]'
+                          : 'bg-[#4F46E5]'
+                      }`}
+                      style={{ height: `${barHeight}%` }}
+                    />
+                  );
+                })}
+              </div>
+
+              {!hasDetectedSound && (
+                <p className="text-xs sm:text-sm font-semibold text-[#464555] animate-pulse">
+                  {t('mic_check.waiting_sound')}
+                </p>
+              )}
+            </div>
+
+            {devices.length > 0 && (
+              <div className="text-left space-y-1.5">
+                <label className="text-xs font-bold text-[#464555] ml-1">{t('mic_check.select_device')}</label>
+                <select
                   value={selectedDeviceId}
                   onChange={handleDeviceChange}
-                  className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 text-sm outline-none focus:ring-2 focus:ring-indigo-100 transition-all"
+                  className="w-full p-3 bg-[#FCF8FF] border border-[#D8D4EB] rounded-xl text-[#1B1B24] text-sm font-medium outline-none focus:border-[#4F46E5] transition-all"
                 >
-                  {devices.map(device => (
+                  {devices.map((device) => (
                     <option key={device.deviceId} value={device.deviceId}>
                       {device.label || `Microphone ${device.deviceId.slice(0, 5)}...`}
                     </option>
@@ -240,29 +282,10 @@ export function MicCheckScreen({ onComplete, onSkip, isReady = true }: Props) {
                 </select>
               </div>
             )}
-            <div className="relative h-6 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
-              <div 
-                className={`absolute inset-y-0 left-0 transition-all duration-75 shadow-lg ${
-                  hasDetectedSound ? 'bg-emerald-500' : 'bg-indigo-500'
-                }`}
-                style={{ width: `${micLevel}%` }}
-              ></div>
-              {micLevel > 10 && (
-                <div className="absolute inset-0 flex items-center justify-center">
-                  <Activity className="w-4 h-4 text-white/50 animate-pulse" />
-                </div>
-              )}
-            </div>
-            
-            {!hasDetectedSound && (
-              <p className="text-sm text-slate-400 animate-pulse">
-                {t('mic_check.waiting_sound')}
-              </p>
-            )}
           </div>
         )}
 
-        <div className="pt-4">
+        <div className="pt-1">
           <button
             type="button"
             onClick={() => {
@@ -278,40 +301,33 @@ export function MicCheckScreen({ onComplete, onSkip, isReady = true }: Props) {
               }
             }}
             disabled={(isInitializing && !errorKey) || !isReady}
-            className={`w-full flex items-center justify-center gap-2 py-5 px-6 rounded-2xl font-bold text-white transition-all shadow-lg text-xl ${
-              !isReady
-                ? 'bg-slate-300 shadow-none cursor-not-allowed'
-                : hasDetectedSound 
-                  ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-100' 
-                  : 'bg-indigo-600 hover:bg-indigo-700 shadow-indigo-100'
+            className={`w-full flex items-center justify-center gap-2 py-4 px-6 rounded-2xl font-bold text-base sm:text-lg cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+              hasDetectedSound ? 'btn-tactile-emerald' : 'btn-tactile-primary'
             }`}
           >
             {!isReady ? (
               <>
-                <Loader2 className="w-6 h-6 animate-spin" />
-                {t('mic_check.preparing_content')}
+                <Loader2 className="w-5 h-5 animate-spin" />
+                <span>{t('mic_check.preparing_content')}</span>
               </>
             ) : hasDetectedSound ? (
               <>
-                <CheckCircle2 className="w-6 h-6" />
-                {t('mic_check.start_practice')}
+                <CheckCircle2 className="w-5 h-5" />
+                <span>{t('mic_check.start_practice')}</span>
+                <ArrowRight className="w-5 h-5" />
               </>
             ) : (
               <>
-                <SkipForward className="w-6 h-6" />
-                {t('mic_check.skip')}
+                <SkipForward className="w-5 h-5" />
+                <span>{t('mic_check.skip')}</span>
+                <ArrowRight className="w-5 h-5 opacity-80" />
               </>
             )}
-            {isReady && !hasDetectedSound && <ArrowRight className="w-5 h-5 ml-1 opacity-50" />}
           </button>
         </div>
       </div>
-      
-      {!hasDetectedSound && (
-        <p className="mt-8 text-slate-400 text-sm">
-          {t('mic_check.skip_note')}
-        </p>
-      )}
+
+      {!hasDetectedSound && <p className="mt-5 text-[#464555] text-xs sm:text-sm font-medium">{t('mic_check.skip_note')}</p>}
     </div>
   );
 }

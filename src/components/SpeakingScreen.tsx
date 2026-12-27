@@ -1,6 +1,20 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion } from 'motion/react';
-import { Mic, Loader2, CheckCircle2, Volume2, ArrowRight, AlertCircle, RotateCcw, RotateCw, Lightbulb, SkipForward } from 'lucide-react';
+import {
+  Mic,
+  Loader2,
+  CheckCircle2,
+  Volume2,
+  ArrowRight,
+  AlertCircle,
+  RotateCcw,
+  RotateCw,
+  Lightbulb,
+  SkipForward,
+  Trophy,
+  Zap,
+  X,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Word, TestResult, TeacherStyle } from '../types';
 import { startLiveSpeakingSession, LiveWordResult } from '../services/gemini';
@@ -116,10 +130,8 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
       setFinalFeedback(computedFeedback);
       setTestFinished(true);
 
-      // Stop capturing mic immediately so no further input keeps the session alive
       stopMicAndSession(false);
 
-      // Close session gracefully after letting any goodbye audio finish (max 3s)
       setTimeout(() => {
         if (sessionRef.current) {
           try {
@@ -141,7 +153,6 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
     [computeAggregatedScore, stopMicAndSession, t, teacherStyle, words.length]
   );
 
-  // If all words are marked done and AI stops speaking, auto-finalize shortly after in case AI skipped finishTest
   useEffect(() => {
     if (allWordsDone && !isSpeaking && !testFinished) {
       const timer = setTimeout(() => {
@@ -301,11 +312,9 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
               ]);
             }
 
-            // Explicit deterministic completion condition: all words tested!
             if (completedCount >= totalCount && !allWordsDoneRef.current) {
               allWordsDoneRef.current = true;
               setAllWordsDone(true);
-              // Hard safety deadline in case AI never calls finishTest or audio never idles
               autoFinishTimerRef.current = setTimeout(() => {
                 if (isActive && !isFinishedRef.current) {
                   finalizeTest();
@@ -344,7 +353,6 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
           },
           onTestFinished: (score, feedback) => {
             if (!isActive) return;
-            // Extra client-side safety check: only accept finish if all words were tested
             if (wordResultsRef.current.size < words.length) {
               console.warn('Ignored premature onTestFinished before all words completed.');
               return;
@@ -365,11 +373,9 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
           },
           onClose: () => {
             if (!isActive || isFinishedRef.current) return;
-            // If all words were already completed when the server closed the socket, finalize cleanly
             if (allWordsDoneRef.current || wordResultsRef.current.size >= words.length) {
               finalizeTest();
             } else {
-              // Socket closed unexpectedly mid-test: inform user so they can reconnect or proceed
               setConnectionError(t('speaking.connection_error'));
               setIsConnecting(false);
             }
@@ -516,8 +522,7 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
     }
   };
 
-  // DEV-only: synthesizes real 16kHz English PCM audio on the Vite dev server and streams it
-  // directly into Gemini Live's sendRealtimeInput audio channel, identical to real microphone speech.
+  // DEV-only 16kHz PCM simulator
   const injectRealPcmVoice = async (spokenText: string) => {
     if (!import.meta.env.DEV) return;
     const session = sessionRef.current;
@@ -539,7 +544,6 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
         throw new Error('Synthesized PCM audio is empty (0 bytes)');
       }
 
-      // 16kHz * 2 bytes/sample = 32000 bytes/sec => 3200 bytes per 100ms chunk
       const chunkBytes = 3200;
       const sendPcmChunk = (bytes: Uint8Array) => {
         let binary = '';
@@ -558,7 +562,6 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
         await new Promise((r) => setTimeout(r, 95));
       }
 
-      // Send brief trailing silence + explicit audioStreamEnd so Gemini Live VAD closes the turn immediately
       const silenceChunk = new Uint8Array(chunkBytes);
       for (let i = 0; i < 6; i++) {
         if (isFinishedRef.current || !sessionRef.current) break;
@@ -579,210 +582,281 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
   };
 
   const currentUntestedWord = words.find((w) => !wordResults[w.word.toLowerCase()]);
-
   const completedCount = Object.keys(wordResults).length;
+  const currentLetterMask = currentUntestedWord
+    ? currentUntestedWord.word
+        .split('')
+        .map((ch) => (ch === ' ' ? '  ' : '_'))
+        .join(' ')
+    : '';
 
   return (
-    <div className="flex flex-col h-full max-w-4xl mx-auto p-4 sm:p-6 overflow-y-auto">
-      <div className="flex flex-wrap justify-between items-center gap-2 mb-6 sm:mb-8">
-        <h2 className="text-xl sm:text-2xl font-bold text-slate-700">{t('speaking.title')}</h2>
-        <div className="flex items-center gap-2 sm:gap-3">
-          <button
-            onClick={() => {
-              trackSpeakingResult({
-                action: 'abandoned',
-                totalWords: words.length,
-                teacherStyle,
-              });
-              onRestart();
-            }}
-            className="px-3 py-2 sm:px-4 sm:py-2 text-xs sm:text-sm font-bold text-slate-500 hover:text-slate-700 hover:bg-slate-200 bg-slate-100 rounded-full transition-colors"
-          >
-            {t('speaking.cancel')}
-          </button>
-          <div className="bg-emerald-100 text-emerald-700 px-3 py-2 sm:px-4 sm:py-2 rounded-full font-bold text-xs sm:text-sm flex items-center gap-1 sm:gap-2">
-            <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></div>
-            {t('speaking.live_status')} · {completedCount}/{words.length}
-          </div>
+    <div className="flex flex-col h-full max-w-3xl mx-auto px-4 sm:px-6 py-5 sm:py-7 overflow-y-auto gap-4 sm:gap-5">
+      {/* Compact Header & Live Pill */}
+      <div className="flex flex-wrap justify-between items-center gap-2">
+        <div className="flex items-center gap-2.5">
+          <h2 className="font-display text-lg sm:text-2xl font-extrabold text-[#1B1B24]">{t('speaking.title')}</h2>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#BEFFDC] text-[#003825] font-bold text-xs">
+            <span className="w-2 h-2 rounded-full bg-[#006E4C] animate-pulse" />
+            <span>
+              {t('speaking.live_status')} · {completedCount}/{words.length}
+            </span>
+          </span>
         </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            trackSpeakingResult({
+              action: 'abandoned',
+              totalWords: words.length,
+              teacherStyle,
+            });
+            onRestart();
+          }}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-bold text-[#464555] hover:text-[#BA1A1A] hover:bg-red-50 bg-white border border-[#DFDCF0] rounded-full transition-colors cursor-pointer"
+        >
+          <X className="w-3.5 h-3.5" />
+          <span>{t('speaking.cancel')}</span>
+        </button>
       </div>
 
-      {/* Per-word live progress bar (hides spelling until each word is tested) */}
-      {!isConnecting && !connectionError && (
-        <div className="mb-6 bg-white rounded-2xl p-3 sm:p-4 border border-slate-100 shadow-sm">
-          <div className="flex justify-between items-center text-xs sm:text-sm font-bold text-slate-500 mb-2">
-            <span>{t('speaking.progress_label')}</span>
-            <span className="text-indigo-600">
-              {completedCount} / {words.length}
-            </span>
+      {/* Single-Row Horizontally Scrollable Word Progress Strip (scales cleanly to 20 words!) */}
+      {!isConnecting && !connectionError && !testFinished && (
+        <div className="bg-white rounded-2xl px-3.5 py-2.5 border border-[#E3E0F4] shadow-xs flex items-center gap-3">
+          <div className="flex-1 min-w-0 overflow-x-auto">
+            <div className="flex items-center gap-2 min-w-max py-0.5">
+              {words.map((w, idx) => {
+                const res = wordResults[w.word.toLowerCase()];
+                const isCurrent = !res && currentUntestedWord?.word === w.word;
+                return (
+                  <div
+                    key={`${w.word}-${idx}`}
+                    className={`px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
+                      res
+                        ? res.passed
+                          ? 'bg-[#BEFFDC] text-[#003825]'
+                          : 'bg-[#FFEDE3] text-[#6E3900]'
+                        : isCurrent
+                          ? 'bg-[#3525CD] text-white shadow-xs'
+                          : 'bg-[#F0ECF9] text-[#646278]'
+                    }`}
+                  >
+                    {res ? (
+                      <>
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>{w.word}</span>
+                        <span className="font-code opacity-85">{res.score}</span>
+                      </>
+                    ) : (
+                      <span>
+                        #{idx + 1} {isCurrent ? t('speaking.testing_now') : ''}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {words.map((w, idx) => {
-              const res = wordResults[w.word.toLowerCase()];
-              const isCurrent = !res && idx === completedCount && !testFinished;
-              return (
-                <div
-                  key={`${w.word}-${idx}`}
-                  className={`px-3 py-1 rounded-full text-xs sm:text-sm font-bold flex items-center gap-1.5 transition-all ${
-                    res
-                      ? res.passed
-                        ? 'bg-emerald-100 text-emerald-700'
-                        : 'bg-amber-100 text-amber-700'
-                      : isCurrent
-                        ? 'bg-indigo-100 text-indigo-700 ring-2 ring-indigo-300'
-                        : 'bg-slate-100 text-slate-400'
-                  }`}
-                >
-                  {res ? (
-                    <>
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>{w.word}</span>
-                      <span className="opacity-75">({res.score})</span>
-                    </>
-                  ) : (
-                    <span>
-                      #{idx + 1} {isCurrent ? t('speaking.testing_now') : ''}
-                    </span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          <span className="font-code text-xs font-bold text-[#3525CD] bg-[#F2EFFF] px-2.5 py-1 rounded-full shrink-0">
+            {completedCount} / {words.length}
+          </span>
         </div>
       )}
 
+      {/* Main Stage */}
       <div className="flex-1 flex flex-col items-center justify-center">
         {isConnecting ? (
-          <div className="flex flex-col items-center gap-4 text-slate-500">
-            <div className="relative">
-              <Loader2 className="w-12 h-12 animate-spin text-indigo-500" />
-            </div>
-            <p className="text-lg">{t('speaking.connecting')}</p>
+          <div className="card-edtech rounded-3xl p-10 flex flex-col items-center gap-4 text-[#464555] max-w-md w-full text-center">
+            <Loader2 className="w-12 h-12 animate-spin text-[#3525CD]" />
+            <p className="text-base sm:text-lg font-bold text-[#1B1B24]">{t('speaking.connecting')}</p>
           </div>
         ) : connectionError ? (
-          <div className="bg-white p-6 sm:p-8 rounded-3xl shadow-sm border border-red-100 text-center max-w-md w-full space-y-5">
+          <div className="card-edtech p-6 sm:p-8 rounded-3xl text-center max-w-md w-full space-y-5 border-red-200">
             <div className="w-16 h-16 bg-red-50 rounded-full flex items-center justify-center mx-auto">
-              <AlertCircle className="w-8 h-8 text-red-500" />
+              <AlertCircle className="w-8 h-8 text-[#BA1A1A]" />
             </div>
-            <p className="text-slate-700 font-medium">{connectionError}</p>
+            <p className="text-[#1B1B24] font-bold">{connectionError}</p>
             <div className="flex flex-col gap-3">
               <button
+                type="button"
                 onClick={() => setRetryCount((c) => c + 1)}
-                className="w-full py-3 bg-indigo-600 text-white rounded-2xl font-bold hover:bg-indigo-700 transition-colors flex items-center justify-center gap-2"
+                className="btn-tactile-primary w-full py-3 rounded-2xl font-bold flex items-center justify-center gap-2 cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" />
-                {t('speaking.retry_connect')}
+                <span>{t('speaking.retry_connect')}</span>
               </button>
               <button
+                type="button"
                 onClick={handleManualFinish}
-                className="w-full py-3 bg-slate-100 text-slate-700 rounded-2xl font-bold hover:bg-slate-200 transition-colors flex items-center justify-center gap-2"
+                className="btn-tactile-outline w-full py-3 rounded-2xl font-bold flex items-center justify-center gap-2 cursor-pointer"
               >
-                {t('speaking.finish_early_button')}
+                <span>{t('speaking.finish_early_button')}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
           </div>
         ) : testFinished ? (
+          /* Celebratory Milestone Card */
           <motion.div
-            initial={{ opacity: 0, scale: 0.9 }}
+            initial={{ opacity: 0, scale: 0.94 }}
             animate={{ opacity: 1, scale: 1 }}
-            className="bg-white p-6 sm:p-8 rounded-3xl shadow-sm border border-slate-100 text-center max-w-md w-full"
+            className="card-edtech p-6 sm:p-10 rounded-3xl text-center max-w-lg w-full space-y-6"
           >
-            <div className="w-16 h-16 sm:w-20 sm:h-20 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-6">
-              <CheckCircle2 className="w-8 h-8 sm:w-10 sm:h-10 text-emerald-600" />
+            <div className="w-16 h-16 bg-[#FFEDE3] border border-[#FFD7B8] rounded-2xl flex items-center justify-center mx-auto shadow-xs">
+              <Trophy className="w-8 h-8 text-[#D97706]" />
             </div>
-            <h3 className="text-xl sm:text-2xl font-bold text-slate-800 mb-2">{t('speaking.finished_title')}</h3>
-            <p className="text-sm sm:text-base text-slate-600 mb-6">{finalFeedback}</p>
-            <div className="text-3xl sm:text-4xl font-black text-indigo-600 mb-8">
-              {finalScore} {t('speaking.score_unit')}
+
+            <div className="space-y-1">
+              <h3 className="font-display text-2xl sm:text-3xl font-extrabold text-[#1B1B24]">
+                {t('speaking.finished_title')}
+              </h3>
+              <div className="font-display text-4xl sm:text-5xl font-extrabold text-[#3525CD] pt-1">
+                {finalScore} <span className="text-xl sm:text-2xl font-bold">{t('speaking.score_unit')}</span>
+              </div>
+            </div>
+
+            {/* Per-word mastery pills */}
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {words.map((w, idx) => {
+                const res = wordResults[w.word.toLowerCase()];
+                const score = res?.score ?? finalScore;
+                const isStrong = score >= 80;
+                return (
+                  <span
+                    key={`${w.word}-${idx}`}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs sm:text-sm font-bold ${
+                      isStrong ? 'bg-[#BEFFDC] text-[#003825]' : 'bg-[#FFEDE3] text-[#6E3900]'
+                    }`}
+                  >
+                    {isStrong ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Zap className="w-3.5 h-3.5" />}
+                    <span>{w.word}</span>
+                    <span className="font-code">{score}</span>
+                    {!isStrong && <span className="opacity-85">· {t('speaking.word_needs_practice')}</span>}
+                  </span>
+                );
+              })}
+            </div>
+
+            {/* Teacher Gemini encouragement box */}
+            <div className="bg-[#F5F2FF] border border-[#E3E0F4] rounded-2xl p-4 text-left flex items-start gap-3">
+              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#4F46E5] to-[#7C3AED] text-white flex items-center justify-center shrink-0">
+                <Mic className="w-4 h-4" />
+              </div>
+              <p className="text-sm text-[#1B1B24] leading-relaxed">
+                <span className="font-bold text-[#3525CD]">Teacher Gemini：</span>
+                {finalFeedback || t('speaking.finished_encouragement')}
+              </p>
             </div>
 
             <button
+              type="button"
               onClick={handleFinish}
-              className="w-full py-3 sm:py-4 bg-indigo-600 text-white rounded-2xl font-bold text-base sm:text-lg hover:bg-indigo-700 transition-colors"
+              className="btn-tactile-primary w-full py-4 px-6 rounded-2xl font-bold text-base sm:text-lg flex items-center justify-center gap-2 cursor-pointer"
             >
-              {t('speaking.next_button')}
+              <span>{t('speaking.next_button')}</span>
+              <ArrowRight className="w-5 h-5" />
             </button>
           </motion.div>
         ) : (
-          <div className="flex flex-col items-center gap-6 sm:gap-8 w-full max-w-md">
-            <div className="relative">
-              <motion.div
-                animate={{
-                  scale: isSpeaking ? [1, 1.1, 1] : 1,
-                  boxShadow: isSpeaking
-                    ? '0 0 40px rgba(99, 102, 241, 0.4)'
-                    : '0 0 0px rgba(99, 102, 241, 0)',
-                }}
-                transition={{ repeat: Infinity, duration: 1.5 }}
-                className="w-32 h-32 sm:w-40 sm:h-40 bg-gradient-to-br from-indigo-500 to-violet-600 rounded-full flex items-center justify-center shadow-xl z-10 relative"
-              >
-                <Volume2 className={`w-12 h-12 sm:w-16 sm:h-16 text-white ${isSpeaking ? 'animate-pulse' : ''}`} />
-              </motion.div>
-
-              {isSpeaking && (
-                <>
-                  <motion.div
-                    animate={{ scale: [1, 1.5], opacity: [0.5, 0] }}
-                    transition={{ repeat: Infinity, duration: 1.5 }}
-                    className="absolute inset-0 bg-indigo-400 rounded-full -z-10"
-                  />
-                  <motion.div
-                    animate={{ scale: [1, 1.8], opacity: [0.3, 0] }}
-                    transition={{ repeat: Infinity, duration: 1.5, delay: 0.3 }}
-                    className="absolute inset-0 bg-indigo-300 rounded-full -z-10"
-                  />
-                </>
-              )}
-            </div>
-
-            <div className="text-center">
-              <h3 className="text-xl sm:text-2xl font-bold text-slate-800 mb-2">Teacher Gemini</h3>
-              <p className="text-sm sm:text-base text-slate-500">
+          /* Active Live Turn-Taking Stage */
+          <div className="card-edtech rounded-3xl p-5 sm:p-8 w-full flex flex-col items-center gap-5 sm:gap-6 text-center">
+            {/* Explicit Dual-State Status Pill */}
+            <div
+              className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs sm:text-sm font-bold transition-colors ${
+                isSpeaking
+                  ? 'bg-[#F2EFFF] text-[#3525CD] border border-[#DFD8FF]'
+                  : 'bg-[#BEFFDC] text-[#003825] border border-[#8AEBB8]'
+              }`}
+            >
+              {isSpeaking ? <Volume2 className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              <span>
                 {allWordsDone
                   ? t('speaking.wrapping_up')
                   : isSpeaking
                     ? t('speaking.ai_speaking')
                     : t('speaking.ai_listening')}
-              </p>
+              </span>
             </div>
 
-            <div className="bg-white p-4 sm:p-6 rounded-3xl shadow-sm border border-slate-100 w-full flex items-center gap-4">
-              <div
-                className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center ${
-                  isSpeaking ? 'bg-slate-100 text-slate-400' : 'bg-emerald-100 text-emerald-600'
+            {/* Turn-Taking Center Orb: Indigo Speaker when Teacher speaks, Emerald Mic when Student speaks */}
+            <div className="relative flex flex-col items-center gap-3">
+              <div className="relative">
+                <motion.div
+                  animate={{
+                    scale: isSpeaking ? [1, 1.07, 1] : [1, 1.05, 1],
+                  }}
+                  transition={{ repeat: Infinity, duration: isSpeaking ? 1.4 : 1.8 }}
+                  className={`w-28 h-28 sm:w-32 sm:h-32 rounded-full flex items-center justify-center border-4 z-10 relative transition-colors ${
+                    isSpeaking
+                      ? 'bg-gradient-to-br from-[#4F46E5] to-[#3525CD] border-[#DFD8FF] shadow-[0_0_32px_rgba(53,37,205,0.28)]'
+                      : 'bg-gradient-to-br from-[#059669] to-[#006E4C] border-[#BEFFDC] shadow-[0_0_32px_rgba(0,110,76,0.28)]'
+                  }`}
+                >
+                  {isSpeaking ? (
+                    <Volume2 className="w-12 h-12 sm:w-14 sm:h-14 text-white" />
+                  ) : (
+                    <Mic className="w-12 h-12 sm:w-14 sm:h-14 text-white" />
+                  )}
+                </motion.div>
+
+                <motion.div
+                  animate={{ scale: [1, 1.45], opacity: [0.4, 0] }}
+                  transition={{ repeat: Infinity, duration: 1.6 }}
+                  className={`absolute inset-0 rounded-full -z-10 ${isSpeaking ? 'bg-[#4F46E5]' : 'bg-[#059669]'}`}
+                />
+              </div>
+
+              {/* Animated Waveform */}
+              <div className="flex gap-1.5 h-6 items-center" aria-hidden="true">
+                {[1, 2, 3, 4, 5, 6, 7].map((i) => (
+                  <motion.div
+                    key={i}
+                    animate={{ height: ['25%', '100%', '25%'] }}
+                    transition={{ repeat: Infinity, duration: 0.45 + (i % 4) * 0.12 }}
+                    className={`w-1.5 rounded-full ${isSpeaking ? 'bg-[#4F46E5]' : 'bg-[#006E4C]'}`}
+                  />
+                ))}
+              </div>
+
+              <h3
+                className={`font-display text-xl sm:text-2xl font-extrabold ${
+                  isSpeaking ? 'text-[#3525CD]' : 'text-[#006E4C]'
                 }`}
               >
-                <Mic className="w-5 h-5 sm:w-6 sm:h-6" />
-              </div>
-              <div className="flex-1">
-                <p className="text-sm sm:text-base font-medium text-slate-700">{t('speaking.mic_label')}</p>
-                <p className="text-xs sm:text-sm text-slate-500">
-                  {isSpeaking ? t('speaking.mic_wait') : t('speaking.mic_active')}
-                </p>
-              </div>
-              {!isSpeaking && (
-                <div className="flex gap-0.5 sm:gap-1 h-5 sm:h-6 items-center">
-                  {[1, 2, 3, 4, 5].map((i) => (
-                    <motion.div
-                      key={i}
-                      animate={{ height: ['20%', '100%', '20%'] }}
-                      transition={{ repeat: Infinity, duration: 0.5 + i * 0.1 }}
-                      className="w-1 sm:w-1.5 bg-emerald-500 rounded-full"
-                    />
-                  ))}
-                </div>
-              )}
+                {allWordsDone
+                  ? t('speaking.wrapping_up')
+                  : isSpeaking
+                    ? t('speaking.teacher_turn')
+                    : t('speaking.your_turn')}
+              </h3>
             </div>
 
-            {/* Quick helper buttons for learners: Repeat / Hint / Skip */}
-            <div className="w-full space-y-2">
-              <div className="grid grid-cols-3 gap-2">
+            {/* Scannable In-Stage Prompt Helper Card (replaces dense 3-line pale gray text!) */}
+            {currentUntestedWord && !allWordsDone && (
+              <div className="w-full max-w-lg bg-[#F5F2FF] border border-[#E3E0F4] rounded-2xl p-4 sm:p-5 space-y-3">
+                <p className="font-display font-bold text-base sm:text-lg text-[#1B1B24]">
+                  {t('speaking.prompt_title', { meaning: currentUntestedWord.translation })}
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
+                  <div className="bg-white border border-[#D8D4EB] rounded-xl px-4 py-2 font-code text-base sm:text-lg font-bold tracking-widest text-[#1B1B24]">
+                    {currentLetterMask}
+                  </div>
+                  <span className="px-3 py-1 rounded-full bg-[#F2EFFF] text-[#3525CD] text-xs font-bold border border-[#DFD8FF]">
+                    {t('speaking.letters_count', { count: currentUntestedWord.word.replace(/\s+/g, '').length })}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Helper Controls: Repeat / Hint / Skip */}
+            <div className="w-full max-w-lg space-y-2">
+              <div className="grid grid-cols-3 gap-2.5">
                 <button
                   type="button"
                   onClick={() => sendTeacherHelper('repeat')}
                   disabled={allWordsDone || isSendingHelper}
-                  className="py-2.5 px-3 bg-white border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 rounded-2xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 disabled:opacity-40 shadow-xs"
+                  className="py-2.5 px-3 bg-white border border-[#D8D4EB] hover:border-[#4F46E5] hover:bg-[#F5F2FF] text-[#1B1B24] hover:text-[#3525CD] rounded-2xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer"
                 >
                   <RotateCw className="w-4 h-4 shrink-0" />
                   <span className="truncate">{t('speaking.helpers.repeat')}</span>
@@ -791,47 +865,45 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
                   type="button"
                   onClick={() => sendTeacherHelper('hint')}
                   disabled={allWordsDone || isSendingHelper}
-                  className="py-2.5 px-3 bg-white border border-slate-200 hover:border-amber-300 hover:bg-amber-50 text-slate-700 hover:text-amber-700 rounded-2xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 disabled:opacity-40 shadow-xs"
+                  className="py-2.5 px-3 bg-[#FFF4EC] border border-[#FFD7B8] hover:bg-[#FFEDE0] text-[#6E3900] rounded-2xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer"
                 >
-                  <Lightbulb className="w-4 h-4 shrink-0" />
+                  <Lightbulb className="w-4 h-4 text-[#D97706] shrink-0" />
                   <span className="truncate">{t('speaking.helpers.hint')}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => sendTeacherHelper('skip')}
                   disabled={allWordsDone || isSendingHelper}
-                  className="py-2.5 px-3 bg-white border border-slate-200 hover:border-slate-300 hover:bg-slate-100 text-slate-600 rounded-2xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 disabled:opacity-40 shadow-xs"
+                  className="py-2.5 px-3 bg-white border border-[#D8D4EB] hover:bg-[#F0ECF9] text-[#464555] rounded-2xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer"
                 >
                   <SkipForward className="w-4 h-4 shrink-0" />
                   <span className="truncate">{t('speaking.helpers.skip')}</span>
                 </button>
               </div>
               {helperNotice && (
-                <p className="text-xs text-center font-medium text-indigo-600 animate-pulse">{helperNotice}</p>
+                <p className="text-xs text-center font-bold text-[#3525CD] animate-pulse">{helperNotice}</p>
               )}
             </div>
 
-            <p className="text-xs sm:text-sm text-slate-400 text-center whitespace-pre-line">
-              {t('speaking.instruction_en_only')}
-            </p>
-
-            {/* Escape hatch so the user is never stuck even if they want to finish and proceed to written test */}
-            <button
-              type="button"
-              onClick={handleManualFinish}
-              className={`w-full py-3 rounded-2xl font-bold text-sm sm:text-base transition-colors flex items-center justify-center gap-2 ${
-                allWordsDone || completedCount >= words.length
-                  ? 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-md'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              {t('speaking.finish_early_button')}
-              <ArrowRight className="w-4 h-4" />
-            </button>
+            {/* Bottom Escape Hatch */}
+            <div className="w-full flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={handleManualFinish}
+                className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl font-bold text-xs sm:text-sm transition-colors cursor-pointer ${
+                  allWordsDone || completedCount >= words.length
+                    ? 'btn-tactile-emerald'
+                    : 'text-[#464555] hover:text-[#3525CD] hover:bg-[#F5F2FF]'
+                }`}
+              >
+                <span>{t('speaking.finish_early_button')}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
 
             {/* DEV-only real 16kHz PCM voice simulator & Live transcript debugger */}
             {import.meta.env.DEV && (
-              <div className="w-full bg-slate-900 text-slate-100 rounded-2xl p-4 space-y-3 text-left border border-slate-700">
+              <div className="w-full bg-slate-900 text-slate-100 rounded-2xl p-4 space-y-3 text-left border border-slate-700 mt-2">
                 <div className="flex items-center justify-between gap-2 text-xs font-mono flex-wrap">
                   <span className="font-bold text-emerald-400">🎙️ DEV 16kHz PCM 真實語音模擬器</span>
                   <div className="flex items-center gap-2">
@@ -928,7 +1000,11 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
                         }
                       >
                         <span className="font-bold">
-                          {log.role === 'teacher' ? '🤖 Teacher: ' : log.role === 'student' ? '🧑 Heard: ' : '🔧 Tool: '}
+                          {log.role === 'teacher'
+                            ? '🤖 Teacher: '
+                            : log.role === 'student'
+                              ? '🧑 Heard: '
+                              : '🔧 Tool: '}
                         </span>
                         <span>{log.text}</span>
                       </div>

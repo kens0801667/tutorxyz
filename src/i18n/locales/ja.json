@@ -18,7 +18,13 @@
     "logging_in": "Google ログインを開いています...",
     "popup_blocked": "Google ログインのポップアップを開けませんでした。ブラウザのポップアップブロックを確認するか、ページを再読み込みして再試行してください。",
     "popup_closed": "Google ログイン画面が閉じられました。学習を続けるには再度ログインしてください。",
-    "login_failed": "Google ログインに失敗しました。もう一度お試しください。"
+    "login_failed": "Google ログインに失敗しました。もう一度お試しください。",
+    "badge_audience": "小学生〜中学生向け · 7言語対応",
+    "badge_daily": "1日5分で楽しく発話",
+    "preview_title": "Teacher Gemini 学習プレビュー",
+    "preview_streak": "AI リアルタイム音声",
+    "preview_ai_badge": "AI 音声対話",
+    "no_signup_hint": "面倒な登録不要 · PC・スマホ・タブレット対応"
   },
   "setup": {
     "title": "AI 英単語チューター",
@@ -85,7 +91,19 @@
       "save": "保存",
       "saving": "保存中...",
       "back": "戻る"
-    }
+    },
+    "greeting": "今日の英単語レッスンを始めましょう！",
+    "est_minutes": "約 {{minutes}} 分",
+    "quick_picks_label": "人気のトピックから選ぶ",
+    "quick_topics": [
+      "学校生活と文房具",
+      "動物の世界",
+      "食べ物と注文",
+      "旅行と交通"
+    ],
+    "photo_hint": "教科書やプリントの単語リストを撮影すると、AIが自動で読み取ります。",
+    "text_hint": "1行に1単語を入力してください（例：library 図書館）。",
+    "image_required_hint": "先に単語リストの写真を撮影またはアップロードしてください"
   },
   "learning": {
     "title": "単語学習",
@@ -110,7 +128,9 @@
     },
     "example_audio": "例文の音声を再生",
     "stop": "再生を停止",
-    "tts_fallback_notice": "AI 音声の利用上限に達したため、ブラウザの高速音声に自動切替しました"
+    "tts_fallback_notice": "AI 音声の利用上限に達したため、ブラウザの高速音声に自動切替しました",
+    "teacher_tip": "「{{word}}」を声に出して読んでみよう！音節のリズムを意識してね。",
+    "listen_example": "例文を聞く"
   },
   "speaking": {
     "title": "リアルタイム音声テスト",
@@ -143,7 +163,13 @@
       "sent_repeat": "先生にもう一度問題を言ってもらっています...",
       "sent_hint": "先生にスペルのヒントをお願いしました...",
       "sent_skip": "先生に次の単語へ進むようお願いしました..."
-    }
+    },
+    "your_turn": "あなたの番です！",
+    "teacher_turn": "Teacher Gemini が出題中…",
+    "prompt_title": "「{{meaning}}」を英語で発音してスペルしよう",
+    "letters_count": "{{count}} 文字",
+    "finished_encouragement": "とても上手に話せました！次は筆記クイズをクリアして学習レポートを見よう！",
+    "word_needs_practice": "要復習"
   },
   "written": {
     "title": "筆記テスト",
@@ -157,7 +183,12 @@
     "correct": "正解です！",
     "wrong": "不正解です",
     "correct_is": "正解は：",
-    "retry": "テストを再生成"
+    "retry": "テストを再生成",
+    "type_mc": "選択問題",
+    "type_fill": "穴埋め問題",
+    "read_aloud": "問題を聞く",
+    "letters_hint": "ヒント：{{count}} 文字",
+    "keyboard_hint": "キーボード 1–4 で回答 · Enter で次へ"
   },
   "report": {
     "title": "学習成果レポート",
@@ -182,7 +213,20 @@
       "failed": "Google カレンダーへの保存に失敗しました。成績表は保持されていますので再試行してください。",
       "reauth_button": "再認証してカレンダーに保存",
       "retry_button": "カレンダー保存を再試行"
-    }
+    },
+    "hero_congrats": "よくできました！今日のレッスン完了",
+    "mastery_summary": "{{total}} 語中 {{mastered}} 語をマスター！あと {{weak}} 語で満点です！",
+    "mastery_all_clear": "すごい！全 {{total}} 語を完璧にマスターしました！",
+    "mastery_label": "習得状況",
+    "needs_review_count": "{{count}} 語を復習",
+    "all_mastered_badge": "すべて達成",
+    "next_review_title": "次回の復習ポイント",
+    "next_review_action": "今すぐ復習",
+    "listen_word": "発音を聞く",
+    "status_mastered": "習得済み",
+    "status_review": "要復習",
+    "speaking_great": "すばらしい",
+    "speaking_good": "順調に上達"
   },
   "app": {
     "steps": {
@@ -218,7 +262,8 @@
     },
     "version": {
       "new_available": "新バージョンあり・更新"
-    }
+    },
+    "step_of": "ステップ {{current}}/{{total}}"
   },
   "calendar": {
     "event_title": "単語テスト: {{topic}} - スコア: {{score}}点",
@@ -287,7 +332,19 @@
       "auto_summary_title": "現在使用中のモデル",
       "flashcard_voice_label": "単語カード音声エンジン",
       "volume_level_label": "音量"
-    }
+    },
+    "tier1_badge": "ステップ 1 · 保護者設定",
+    "tier2_badge": "よく使う設定",
+    "tier2_title": "先生のスタイルと音声設定",
+    "tier3_title": "詳細モデルとクラウド同期",
+    "tier3_expand": "詳細設定を開く",
+    "tier3_collapse": "詳細設定を閉じる",
+    "verified_badge": "キー入力済み",
+    "show_key": "キーを表示",
+    "hide_key": "キーを隠す",
+    "preview_voice": "試聴",
+    "test_volume": "音量テスト",
+    "auto_summary_short": "自動最適化"
   },
   "mic_check": {
     "title": "マイクチェック",
