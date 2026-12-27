@@ -177,7 +177,9 @@ export function LoginScreen({ onLogin, isLoggingIn = false, loginError = null }:
                   <div className="font-code text-xs text-[#464555] mt-0.5">
                     li · bra · ry · /ˈlaɪ.brer.i/
                   </div>
-                  <div className="text-lg font-bold text-[#3525CD] mt-1">圖書館</div>
+                  <div className="text-lg font-bold text-[#3525CD] mt-1">
+                    {t('login.preview_word_meaning')}
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap gap-2 pt-1">
