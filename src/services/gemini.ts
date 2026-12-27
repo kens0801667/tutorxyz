@@ -160,13 +160,13 @@ function scoreStandardModel(name: string): number {
     score -= 120; // Strongly deprioritize legacy 1.x models
   }
 
-  // Prefer Flash (best balance of intelligence, multimodal OCR, speed, and cost for a tutor app)
+  // Prefer Flash (best balance of intelligence, multimodal OCR, speed, free-tier availability, and cost for a tutor app)
   if (lower.includes("flash") && !lower.includes("lite") && !lower.includes("8b")) {
-    score += 35;
-  } else if (lower.includes("pro")) {
-    score += 22;
+    score += 45;
   } else if (lower.includes("flash-lite") || lower.includes("lite")) {
-    score += 18;
+    score += 28;
+  } else if (lower.includes("pro")) {
+    score += 15;
   }
 
   // Stability preference: GA > latest alias > preview > exp
@@ -255,8 +255,17 @@ const STANDARD_EXCLUDED_KEYWORDS = [
   "transcribe",
   "translate",
   "native-audio",
+  "-audio",
+  "audio-",
   "-live",
+  "live-",
+  "-image",
+  "image-",
   "image-generation",
+  "-video",
+  "duplex",
+  "realtime",
+  "vision",
   "customtools",
 ];
 
@@ -270,7 +279,98 @@ const LIVE_EXCLUDED_KEYWORDS = [
   "transcribe",
   "translate",
   "robotics",
+  "-image",
+  "image-",
+  "computer-use",
+  "deep-research",
+  "customtools",
 ];
+
+export interface RawModelInfo {
+  name: string;
+  supportedActions: string[];
+}
+
+export function classifyAndRankModels(allModels: RawModelInfo[]): ModelListResult {
+  const fallbacks: ModelListResult = {
+    standard: [...FALLBACK_STANDARD_MODELS],
+    live: [...FALLBACK_LIVE_MODELS],
+    tts: [...FALLBACK_TTS_MODELS],
+    recommended: {
+      standard: FALLBACK_STANDARD_MODELS[0],
+      live: FALLBACK_LIVE_MODELS[1],
+      tts: FALLBACK_TTS_MODELS[FALLBACK_TTS_MODELS.length - 1],
+    },
+  };
+
+  const geminiModels = allModels
+    .map((m) => ({
+      name: m.name.replace(/^models\//, ""),
+      supportedActions: m.supportedActions || [],
+    }))
+    .filter((m) => m.name.toLowerCase().startsWith("gemini-"));
+
+  const standardCandidates = geminiModels
+    .filter((m) => {
+      const lower = m.name.toLowerCase();
+      const supportsGenerate = m.supportedActions.some(
+        (a) => a.toLowerCase() === "generatecontent"
+      );
+      if (!supportsGenerate) return false;
+      if (STANDARD_EXCLUDED_KEYWORDS.some((kw) => lower.includes(kw))) return false;
+      return true;
+    })
+    .sort((a, b) => scoreStandardModel(b.name) - scoreStandardModel(a.name))
+    .map((m) => m.name);
+
+  const liveCandidates = geminiModels
+    .filter((m) => {
+      const lower = m.name.toLowerCase();
+      if (LIVE_EXCLUDED_KEYWORDS.some((kw) => lower.includes(kw))) return false;
+      const supportsBidi = m.supportedActions.some((a) =>
+        a.toLowerCase().includes("bidigeneratecontent")
+      );
+      const looksLikeLive =
+        lower.includes("native-audio") || lower.includes("-live") || lower.includes("live-");
+      return supportsBidi || looksLikeLive;
+    })
+    .sort((a, b) => {
+      const aBidi = a.supportedActions.some((act) =>
+        act.toLowerCase().includes("bidigeneratecontent")
+      );
+      const bBidi = b.supportedActions.some((act) =>
+        act.toLowerCase().includes("bidigeneratecontent")
+      );
+      return scoreLiveModel(b.name, bBidi) - scoreLiveModel(a.name, aBidi);
+    })
+    .map((m) => m.name);
+
+  const ttsCandidates = geminiModels
+    .filter((m) => {
+      const lower = m.name.toLowerCase();
+      const supportsGenerate = m.supportedActions.some(
+        (a) => a.toLowerCase() === "generatecontent"
+      );
+      return supportsGenerate && lower.includes("tts") && !lower.includes("-image");
+    })
+    .sort((a, b) => scoreTtsModel(b.name) - scoreTtsModel(a.name))
+    .map((m) => m.name);
+
+  const standard = standardCandidates.length > 0 ? standardCandidates : fallbacks.standard;
+  const live = liveCandidates.length > 0 ? liveCandidates : fallbacks.live;
+  const tts = ttsCandidates.length > 0 ? ttsCandidates : fallbacks.tts;
+
+  return {
+    standard,
+    live,
+    tts,
+    recommended: {
+      standard: standard[0],
+      live: live[0],
+      tts: tts[0],
+    },
+  };
+}
 
 export async function listAvailableModels(
   apiKey?: string,
@@ -304,7 +404,7 @@ export async function listAvailableModels(
     const ai = new GoogleGenAI({ apiKey: key });
     const pager = await ai.models.list();
 
-    const allModels: Array<{ name: string; supportedActions: string[] }> = [];
+    const allModels: RawModelInfo[] = [];
     for await (const m of pager) {
       if (!m.name) continue;
       allModels.push({
@@ -314,69 +414,7 @@ export async function listAvailableModels(
       if (allModels.length >= 250) break;
     }
 
-    const geminiModels = allModels.filter((m) => m.name.toLowerCase().startsWith("gemini-"));
-
-    const standardCandidates = geminiModels
-      .filter((m) => {
-        const lower = m.name.toLowerCase();
-        const supportsGenerate = m.supportedActions.some(
-          (a) => a.toLowerCase() === "generatecontent"
-        );
-        if (!supportsGenerate) return false;
-        if (STANDARD_EXCLUDED_KEYWORDS.some((kw) => lower.includes(kw))) return false;
-        if (lower.includes("-image") && !lower.includes("flash")) return false;
-        return true;
-      })
-      .sort((a, b) => scoreStandardModel(b.name) - scoreStandardModel(a.name))
-      .map((m) => m.name);
-
-    const liveCandidates = geminiModels
-      .filter((m) => {
-        const lower = m.name.toLowerCase();
-        if (LIVE_EXCLUDED_KEYWORDS.some((kw) => lower.includes(kw))) return false;
-        const supportsBidi = m.supportedActions.some((a) =>
-          a.toLowerCase().includes("bidigeneratecontent")
-        );
-        const looksLikeLive =
-          lower.includes("native-audio") || lower.includes("-live") || lower.includes("live-");
-        return supportsBidi || looksLikeLive;
-      })
-      .sort((a, b) => {
-        const aBidi = a.supportedActions.some((act) =>
-          act.toLowerCase().includes("bidigeneratecontent")
-        );
-        const bBidi = b.supportedActions.some((act) =>
-          act.toLowerCase().includes("bidigeneratecontent")
-        );
-        return scoreLiveModel(b.name, bBidi) - scoreLiveModel(a.name, aBidi);
-      })
-      .map((m) => m.name);
-
-    const ttsCandidates = geminiModels
-      .filter((m) => {
-        const lower = m.name.toLowerCase();
-        const supportsGenerate = m.supportedActions.some(
-          (a) => a.toLowerCase() === "generatecontent"
-        );
-        return supportsGenerate && lower.includes("tts");
-      })
-      .sort((a, b) => scoreTtsModel(b.name) - scoreTtsModel(a.name))
-      .map((m) => m.name);
-
-    const standard = standardCandidates.length > 0 ? standardCandidates : fallbacks.standard;
-    const live = liveCandidates.length > 0 ? liveCandidates : fallbacks.live;
-    const tts = ttsCandidates.length > 0 ? ttsCandidates : fallbacks.tts;
-
-    const result: ModelListResult = {
-      standard,
-      live,
-      tts,
-      recommended: {
-        standard: standard[0],
-        live: live[0],
-        tts: tts[0],
-      },
-    };
+    const result = classifyAndRankModels(allModels);
 
     modelListCache = {
       apiKey: key,
@@ -443,6 +481,17 @@ function getAI() {
   return new GoogleGenAI({ apiKey: key });
 }
 
+function isInvalidApiKeyError(error: any): boolean {
+  const status = error?.status;
+  const msg = String(error?.message || "").toLowerCase();
+  return (
+    status === 401 ||
+    msg.includes("api_key_invalid") ||
+    msg.includes("api key not valid") ||
+    msg.includes("api key is missing")
+  );
+}
+
 function isModelNotFoundError(error: any): boolean {
   const status = error?.status;
   const msg = String(error?.message || "").toLowerCase();
@@ -455,10 +504,34 @@ function isModelNotFoundError(error: any): boolean {
   );
 }
 
+function isModelCompatibilityError(error: any): boolean {
+  if (isInvalidApiKeyError(error)) return false;
+  const status = error?.status;
+  const msg = String(error?.message || "").toLowerCase();
+  return (
+    status === 400 ||
+    status === 403 ||
+    msg.includes("json mode") ||
+    msg.includes("response_mime_type") ||
+    msg.includes("response_schema") ||
+    msg.includes("not supported") ||
+    msg.includes("unsupported")
+  );
+}
+
 function isTransientUnavailableError(error: any): boolean {
   const status = error?.status;
   const msg = String(error?.message || "").toLowerCase();
-  return status === 503 || msg.includes("unavailable") || msg.includes("overloaded") || msg.includes("high demand");
+  return (
+    status === 500 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504 ||
+    msg.includes("unavailable") ||
+    msg.includes("overloaded") ||
+    msg.includes("high demand") ||
+    msg.includes("internal error")
+  );
 }
 
 function isQuotaExceededError(error: any): boolean {
@@ -473,6 +546,36 @@ function isQuotaExceededError(error: any): boolean {
   );
 }
 
+function extractResponseText(response: any): string {
+  if (typeof response?.text === "string" && response.text.trim()) {
+    return response.text;
+  }
+  const parts = response?.candidates?.[0]?.content?.parts;
+  if (Array.isArray(parts)) {
+    const nonThoughtText = parts
+      .filter((p: any) => !p?.thought && typeof p?.text === "string")
+      .map((p: any) => p.text)
+      .join("");
+    if (nonThoughtText.trim()) return nonThoughtText;
+    const anyText = parts
+      .filter((p: any) => typeof p?.text === "string")
+      .map((p: any) => p.text)
+      .join("");
+    if (anyText.trim()) return anyText;
+  }
+  return "";
+}
+
+function parseJsonResponse<T>(response: any, fallbackValue: T): T {
+  const raw = extractResponseText(response).trim();
+  if (!raw) return fallbackValue;
+  const cleaned = raw
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+  return JSON.parse(cleaned) as T;
+}
+
 async function generateStandardContent(
   buildRequest: (model: string) => Parameters<GoogleGenAI["models"]["generateContent"]>[0]
 ) {
@@ -482,24 +585,87 @@ async function generateStandardContent(
     await resolveBestModels();
   }
 
-  try {
-    return await ai.models.generateContent(buildRequest(resolvedStandardModel));
-  } catch (error) {
-    if (isTransientUnavailableError(error)) {
-      console.warn(`Model "${resolvedStandardModel}" temporarily unavailable (503). Retrying once...`);
-      await new Promise((r) => setTimeout(r, 1200));
-      return await ai.models.generateContent(buildRequest(resolvedStandardModel));
-    }
-    if (isModelNotFoundError(error)) {
-      console.warn(`Model "${resolvedStandardModel}" failed (not found/deprecated). Re-resolving best available model...`);
-      const refreshed = await listAvailableModels(undefined, true);
-      const fallback = refreshed.standard.find((m) => m !== resolvedStandardModel) || refreshed.recommended.standard;
-      if (fallback && fallback !== resolvedStandardModel) {
-        resolvedStandardModel = fallback;
-        return await ai.models.generateContent(buildRequest(resolvedStandardModel));
+  const triedModels = new Set<string>();
+  const primaryModel = resolvedStandardModel;
+  triedModels.add(primaryModel);
+
+  const getFallbackQueue = async (): Promise<string[]> => {
+    const refreshed = await listAvailableModels(undefined, true);
+    const candidates = [...refreshed.standard, ...FALLBACK_STANDARD_MODELS];
+    const seen = new Set<string>(triedModels);
+    const unique: string[] = [];
+    for (const candidate of candidates) {
+      if (candidate && !seen.has(candidate)) {
+        seen.add(candidate);
+        unique.push(candidate);
       }
     }
-    throw error;
+    // Prioritize a rock-solid GA Flash model first when falling back so users recover quickly
+    const stableGaModel = FALLBACK_STANDARD_MODELS[0];
+    const stableIndex = unique.indexOf(stableGaModel);
+    if (stableIndex > 0) {
+      unique.splice(stableIndex, 1);
+      unique.unshift(stableGaModel);
+    }
+    return unique.slice(0, 3);
+  };
+
+  let activeError: any;
+  try {
+    return await ai.models.generateContent(buildRequest(primaryModel));
+  } catch (error) {
+    activeError = error;
+    if (isInvalidApiKeyError(activeError)) {
+      throw activeError;
+    }
+
+    if (isTransientUnavailableError(activeError)) {
+      console.warn(`Model "${primaryModel}" temporarily unavailable. Retrying once...`);
+      await new Promise((r) => setTimeout(r, 1200));
+      try {
+        return await ai.models.generateContent(buildRequest(primaryModel));
+      } catch (retryError) {
+        activeError = retryError;
+        if (isInvalidApiKeyError(activeError)) {
+          throw activeError;
+        }
+      }
+    }
+
+    const canFallback =
+      isModelNotFoundError(activeError) ||
+      isModelCompatibilityError(activeError) ||
+      (userModelPreference === AUTO_MODEL &&
+        (isTransientUnavailableError(activeError) || isQuotaExceededError(activeError)));
+
+    if (!canFallback) {
+      throw activeError;
+    }
+
+    console.warn(
+      `Model "${primaryModel}" failed (${activeError?.status || "error"}). Falling back to next available standard model...`
+    );
+
+    const fallbackQueue = await getFallbackQueue();
+    let lastError = activeError;
+
+    for (const fallbackModel of fallbackQueue) {
+      triedModels.add(fallbackModel);
+      try {
+        const result = await ai.models.generateContent(buildRequest(fallbackModel));
+        resolvedStandardModel = fallbackModel;
+        console.info(`Switched active standard model to working fallback: "${fallbackModel}"`);
+        return result;
+      } catch (fallbackError) {
+        lastError = fallbackError;
+        if (isInvalidApiKeyError(fallbackError)) {
+          throw fallbackError;
+        }
+        console.warn(`Fallback model "${fallbackModel}" failed:`, fallbackError);
+      }
+    }
+
+    throw lastError;
   }
 }
 
@@ -513,6 +679,23 @@ function getLangName(lang: string) {
   if (code.startsWith("fr")) return "Français (French)";
   if (code.startsWith("de")) return "Deutsch (German)";
   return "繁體中文 (Traditional Chinese)";
+}
+
+function normalizeWordList(rawData: any): Word[] {
+  const list = Array.isArray(rawData)
+    ? rawData
+    : Array.isArray(rawData?.words)
+      ? rawData.words
+      : [];
+  return list
+    .filter((item: any) => item && typeof item.word === "string" && item.word.trim())
+    .map((item: any) => ({
+      word: item.word.trim(),
+      translation: String(item.meaning || item.translation || "").trim(),
+      partOfSpeech: String(item.pos || item.partOfSpeech || "").trim(),
+      exampleSentence: String(item.exampleSentence || "").trim(),
+      exampleTranslation: String(item.exampleTranslation || "").trim(),
+    }));
 }
 
 export async function generateVocabulary(topic: string, level: string, count: number, lang: string): Promise<Word[]> {
@@ -540,15 +723,8 @@ export async function generateVocabulary(topic: string, level: string, count: nu
       },
     }));
 
-    const responseText = response.text || response.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
-    const rawData = JSON.parse(responseText || "[]");
-    return rawData.map((item: any) => ({
-      word: item.word,
-      translation: item.meaning,
-      partOfSpeech: item.pos,
-      exampleSentence: item.exampleSentence,
-      exampleTranslation: item.exampleTranslation,
-    }));
+    const rawData = parseJsonResponse<any[]>(response, []);
+    return normalizeWordList(rawData);
   } catch (error) {
     logApiError("Gemini", "generateVocabulary", error, { topic, level, count, lang, model: resolvedStandardModel });
     throw error;
@@ -596,15 +772,8 @@ export async function extractWordsFromImage(base64Data: string, mimeType: string
       },
     }));
 
-    const responseText = response.text || response.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
-    const rawData = JSON.parse(responseText || "[]");
-    return rawData.map((item: any) => ({
-      word: item.word,
-      translation: item.meaning,
-      partOfSpeech: item.pos,
-      exampleSentence: item.exampleSentence,
-      exampleTranslation: item.exampleTranslation,
-    }));
+    const rawData = parseJsonResponse<any[]>(response, []);
+    return normalizeWordList(rawData);
   } catch (error) {
     logApiError("Gemini", "extractWordsFromImage", error, { mimeType, count, lang, model: resolvedStandardModel });
     throw error;
@@ -647,15 +816,8 @@ export async function extractWordsFromText(text: string, count: number, lang: st
       },
     }));
 
-    const responseText = response.text || response.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
-    const rawData = JSON.parse(responseText || "[]");
-    return rawData.map((item: any) => ({
-      word: item.word,
-      translation: item.meaning,
-      partOfSpeech: item.pos,
-      exampleSentence: item.exampleSentence,
-      exampleTranslation: item.exampleTranslation,
-    }));
+    const rawData = parseJsonResponse<any[]>(response, []);
+    return normalizeWordList(rawData);
   } catch (error) {
     logApiError("Gemini", "extractWordsFromText", error, { textLen: text.length, count, lang, model: resolvedStandardModel });
     throw error;
@@ -697,15 +859,8 @@ export async function fillWordDetails(words: string[], lang: string): Promise<Wo
       },
     }));
 
-    const responseText = response.text || response.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
-    const rawData = JSON.parse(responseText || "[]");
-    return rawData.map((item: any) => ({
-      word: item.word,
-      translation: item.meaning,
-      partOfSpeech: item.pos,
-      exampleSentence: item.exampleSentence,
-      exampleTranslation: item.exampleTranslation,
-    }));
+    const rawData = parseJsonResponse<any[]>(response, []);
+    return normalizeWordList(rawData);
   } catch (error) {
     logApiError("Gemini", "fillWordDetails", error, { wordsCount: words.length, lang, model: resolvedStandardModel });
     throw error;
@@ -768,7 +923,7 @@ export async function generateTeacherScript(word: string, meaning: string, lang:
       model,
       contents: `You are a friendly English tutor. The word to teach now is '${word}' (translation: ${meaning}). Please generate a short teaching script in ${langName} that includes: 1. Pronouncing the word twice, 2. Spelling out the letters, 3. A simple explanation, and 4. Creating a real-life English example sentence with its ${langName} translation. Please reply in plain text only for the TTS system to read.`,
     }));
-    return response.text || response.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    return extractResponseText(response);
   } catch (error) {
     logApiError("Gemini", "generateTeacherScript", error, { word, meaning, lang, model: resolvedStandardModel });
     throw error;
@@ -1348,8 +1503,10 @@ export async function evaluatePronunciation(
       },
     }));
 
-    const responseText = response.text || response.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
-    return JSON.parse(responseText || '{"score": 0, "feedback": "Evaluation failed."}');
+    return parseJsonResponse<{ score: number; feedback: string }>(response, {
+      score: 0,
+      feedback: "Evaluation failed.",
+    });
   } catch (error) {
     logApiError("Gemini", "evaluatePronunciation", error, { word, mimeType, lang, model: resolvedStandardModel });
     throw error;
@@ -1412,8 +1569,10 @@ export async function generateWrittenTest(words: Word[], lang: string): Promise<
       },
     }));
 
-    const responseText = response.text || response.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
-    const data = JSON.parse(responseText || '{"multiple_choice": [], "fill_in_the_blank": []}');
+    const data = parseJsonResponse<{ multiple_choice?: any[]; fill_in_the_blank?: any[] }>(response, {
+      multiple_choice: [],
+      fill_in_the_blank: [],
+    });
     const mcQuestions: MultipleChoiceQuestion[] = (data.multiple_choice || []).map((q: any) => ({
       ...q,
       type: "multiple_choice",
