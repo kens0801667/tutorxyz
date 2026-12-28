@@ -15,6 +15,8 @@ import {
 import { useTranslation } from 'react-i18next';
 import { Word } from '../types';
 import { HistoryTab } from './HistoryTab';
+import { ApiErrorBanner } from './ApiErrorBanner';
+import { ClassifiedGeminiError } from '../services/gemini';
 import { trackEvent } from '../services/analytics';
 
 export interface SetupDraft {
@@ -31,9 +33,19 @@ interface Props {
   onStart: (config: any) => void;
   onHistoryStart: (words: Word[], topic: string, level: string) => void;
   initialDraft?: SetupDraft | null;
+  apiError?: ClassifiedGeminiError | null;
+  onClearApiError?: () => void;
+  onOpenSettings?: () => void;
 }
 
-export function SetupScreen({ onStart, onHistoryStart, initialDraft }: Props) {
+export function SetupScreen({
+  onStart,
+  onHistoryStart,
+  initialDraft,
+  apiError = null,
+  onClearApiError,
+  onOpenSettings,
+}: Props) {
   const { t, i18n } = useTranslation();
   const [inputMode, setInputMode] = useState<'topic' | 'image' | 'text' | 'history'>(
     initialDraft?.inputMode || 'topic'
@@ -228,6 +240,15 @@ export function SetupScreen({ onStart, onHistoryStart, initialDraft }: Props) {
             </button>
           )}
         </div>
+
+        {/* Inline API Error / Quota Attribution Banner */}
+        {apiError && (
+          <ApiErrorBanner
+            error={apiError}
+            onDismiss={onClearApiError}
+            onOpenSettings={onOpenSettings}
+          />
+        )}
 
         {/* 7-Language Safe 4-Mode Selector (2x2 on mobile, 4-col on desktop) */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5" role="tablist">
@@ -464,6 +485,19 @@ export function SetupScreen({ onStart, onHistoryStart, initialDraft }: Props) {
               <span>{t('setup.start_button')}</span>
               <ArrowRight className="w-5 h-5" />
             </button>
+
+            <p className="text-center text-xs text-[#646278] pt-1 leading-relaxed">
+              {t('api_status.byok_footer_note')}{' '}
+              {onOpenSettings && (
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="text-[#3525CD] hover:underline font-bold cursor-pointer"
+                >
+                  {t('api_status.open_settings')}
+                </button>
+              )}
+            </p>
           </div>
         )}
       </div>

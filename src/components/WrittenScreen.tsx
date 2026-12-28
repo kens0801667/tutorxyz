@@ -13,20 +13,23 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Word, TestQuestion, TestResult } from '../types';
-import { generateWrittenTest } from '../services/gemini';
+import { generateWrittenTest, classifyGeminiError, ClassifiedGeminiError } from '../services/gemini';
 import { trackWrittenQuestion, trackEvent } from '../services/analytics';
+import { ApiErrorBanner } from './ApiErrorBanner';
 
 interface Props {
   words: Word[];
   onComplete: (results: Partial<TestResult>[]) => void;
   onRestart: () => void;
+  onOpenSettings?: () => void;
 }
 
-export function WrittenScreen({ words, onComplete, onRestart }: Props) {
+export function WrittenScreen({ words, onComplete, onRestart, onOpenSettings }: Props) {
   const { t, i18n } = useTranslation();
   const [questions, setQuestions] = useState<TestQuestion[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<ClassifiedGeminiError | null>(null);
   const [retryCount, setRetryCount] = useState(0);
 
   const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null);
@@ -39,6 +42,7 @@ export function WrittenScreen({ words, onComplete, onRestart }: Props) {
   useEffect(() => {
     let active = true;
     setIsLoading(true);
+    setLoadError(null);
     setCurrentIndex(0);
     setSelectedAnswer(null);
     setTextAnswer('');
@@ -51,11 +55,15 @@ export function WrittenScreen({ words, onComplete, onRestart }: Props) {
         const generated = await generateWrittenTest(words, i18n.language);
         if (active) {
           setQuestions(generated);
+          if (generated.length === 0) {
+            setLoadError(classifyGeminiError(new Error('EMPTY_WRITTEN_TEST')));
+          }
         }
       } catch (error) {
         console.error(error);
         if (active) {
           setQuestions([]);
+          setLoadError(classifyGeminiError(error));
         }
       } finally {
         if (active) {
@@ -185,12 +193,15 @@ export function WrittenScreen({ words, onComplete, onRestart }: Props) {
 
   if (questions.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center h-full min-h-[60vh] max-w-md mx-auto p-6 text-center">
-        <div className="card-edtech rounded-3xl p-8 w-full space-y-5 border-red-200">
-          <div className="w-16 h-16 bg-red-50 rounded-full flex items-center justify-center mx-auto">
-            <AlertCircle className="w-8 h-8 text-[#BA1A1A]" />
+      <div className="flex flex-col items-center justify-center h-full min-h-[60vh] max-w-lg mx-auto p-6 text-center">
+        <div className="card-edtech rounded-3xl p-6 sm:p-8 w-full space-y-5">
+          <div className="w-14 h-14 bg-[#FFF4EC] border border-[#FFD7B8] rounded-full flex items-center justify-center mx-auto">
+            <AlertCircle className="w-7 h-7 text-[#D97706]" />
           </div>
           <p className="text-lg font-bold text-[#1B1B24]">{t('written.load_failed')}</p>
+          {loadError && (
+            <ApiErrorBanner error={loadError} onOpenSettings={onOpenSettings} compact />
+          )}
           <div className="flex flex-col gap-3">
             <button
               type="button"

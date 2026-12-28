@@ -234,9 +234,10 @@ export function ApiKeySetupScreen({ onSave, onCancel, initialConfig }: Props) {
 
             <div className="lg:col-span-5 flex items-start gap-2.5 text-[#6E3900] bg-[#FFF4EC] p-3.5 rounded-2xl border border-[#FFD7B8] text-xs leading-relaxed">
               <AlertTriangle className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
-              <div>
+              <div className="space-y-1">
                 <p className="font-bold">{t('settings.cost_alert.title')}</p>
-                <p className="mt-0.5">{t('settings.cost_alert.content')}</p>
+                <p>{t('settings.cost_alert.content')}</p>
+                <p className="opacity-90">{t('settings.cost_alert.quota_note')}</p>
               </div>
             </div>
           </div>

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { ThinkingLevel } from "@google/genai";
 import {
   classifyAndRankModels,
+  classifyGeminiError,
   getFastThinkingConfig,
   LiveWordStateMachine,
   RawModelInfo,
@@ -123,7 +124,13 @@ assert.equal(lateDup.kind, "duplicate_already_recorded");
 assert.deepEqual(sm.getCurrentWord(), { index: 2, word: "library", translation: "圖書館" });
 
 // 5c. Model completes Word #2 (even with slight casing/spacing variance) -> reveals Word #3
-const rec2 = sm.recordFromTool({ word: "Library", passed: true, score: 95, feedback: "很棒！" });
+const rec2 = sm.recordFromTool({
+  word: "Library",
+  spelledLetters: "L-I-B-R-A-R-Y",
+  passed: true,
+  score: 95,
+  feedback: "很棒！",
+});
 assert.equal(rec2.kind, "recorded");
 if (rec2.kind === "recorded") {
   assert.equal(rec2.result.word, "library");
@@ -133,7 +140,13 @@ if (rec2.kind === "recorded") {
 }
 
 // 5d. Model completes Word #3 -> allCompleted = true, average = round((50 + 95 + 100) / 3) = 82
-const rec3 = sm.recordFromTool({ word: "notebook", passed: true, score: 100, feedback: "滿分！" });
+const rec3 = sm.recordFromTool({
+  word: "notebook",
+  spelledLetters: "N-O-T-E-B-O-O-K",
+  passed: true,
+  score: 100,
+  feedback: "滿分！",
+});
 assert.equal(rec3.kind, "recorded");
 if (rec3.kind === "recorded") {
   assert.equal(rec3.allCompleted, true);
@@ -143,16 +156,71 @@ if (rec3.kind === "recorded") {
 }
 
 // 5e. Extra tool call after completion returns already_completed cleanly
-const extra = sm.recordFromTool({ word: "notebook", passed: true, score: 100 });
+const extra = sm.recordFromTool({ word: "notebook", spelledLetters: "N-O-T-E-B-O-O-K", passed: true, score: 100 });
 assert.equal(extra.kind, "already_completed");
 
 // 5f. Contradictory model payload (passed=true with low score=50) is normalized to passed=false
 const sm2 = new LiveWordStateMachine([{ word: "dog", translation: "狗" }]);
-const partial = sm2.recordFromTool({ word: "dog", passed: true, score: 50 });
+const partial = sm2.recordFromTool({ word: "dog", spelledLetters: "", passed: true, score: 50 });
 assert.equal(partial.kind, "recorded");
 if (partial.kind === "recorded") {
   assert.equal(partial.result.score, 50);
   assert.equal(partial.result.passed, false);
 }
 
-console.log("ALL MODEL SELECTION & LIVE SYNC TESTS PASSED!");
+// Test 6: Strict spelling verification catches partial spelling (e.g. "s-c-h-e" for "schedule")
+const smSchedule = new LiveWordStateMachine([
+  { word: "schedule", translation: "時間表" },
+  { word: "library", translation: "圖書館" },
+]);
+
+// 6a. Model reports spelledLetters="S-C-H-E" and tries to pass -> MUST REJECT & keep on Word #1
+const partialModelAttempt = smSchedule.recordFromTool({
+  word: "schedule",
+  spelledLetters: "S-C-H-E",
+  passed: true,
+  score: 100,
+});
+assert.equal(partialModelAttempt.kind, "rejected_incomplete_spelling");
+if (partialModelAttempt.kind === "rejected_incomplete_spelling") {
+  assert.equal(partialModelAttempt.heardLetters, "sche");
+  assert.equal(partialModelAttempt.missingCount, 4);
+}
+assert.deepEqual(smSchedule.getCurrentWord(), { index: 1, word: "schedule", translation: "時間表" });
+
+// 6b. Even if model cheats and writes full "S-C-H-E-D-U-L-E", transcript showing only "schedule s c h e" catches it!
+smSchedule.appendInputTranscript("schedule s c h e");
+const cheatedAttempt = smSchedule.recordFromTool({
+  word: "schedule",
+  spelledLetters: "S-C-H-E-D-U-L-E",
+  passed: true,
+  score: 100,
+});
+assert.equal(cheatedAttempt.kind, "rejected_incomplete_spelling");
+assert.deepEqual(smSchedule.getCurrentWord(), { index: 1, word: "schedule", translation: "時間表" });
+
+// 6c. Student finishes spelling remaining letters "d u l e" -> now PASSES and advances to Word #2!
+smSchedule.appendInputTranscript("d u l e");
+const completeAttempt = smSchedule.recordFromTool({
+  word: "schedule",
+  spelledLetters: "S-C-H-E-D-U-L-E",
+  passed: true,
+  score: 100,
+});
+assert.equal(completeAttempt.kind, "recorded");
+if (completeAttempt.kind === "recorded") {
+  assert.equal(completeAttempt.result.passed, true);
+  assert.deepEqual(completeAttempt.nextWord, { index: 2, word: "library", translation: "圖書館" });
+}
+
+// Test 7: classifyGeminiError distinguishes Google API quota / external limits cleanly
+assert.equal(classifyGeminiError({ status: 429, message: "RESOURCE_EXHAUSTED" }).category, "quota_exceeded");
+assert.equal(classifyGeminiError({ status: 429, message: "RESOURCE_EXHAUSTED" }).isExternalLimit, true);
+assert.equal(classifyGeminiError({ code: 1011, reason: "Quota exceeded for project" }).category, "quota_exceeded");
+assert.equal(classifyGeminiError({ status: 401, message: "API_KEY_INVALID" }).category, "invalid_api_key");
+assert.equal(classifyGeminiError({ status: 503, message: "Model overloaded" }).category, "service_overloaded");
+assert.equal(classifyGeminiError(new Error("REQUEST_TIMEOUT")).category, "timeout");
+assert.equal(classifyGeminiError(new Error("NO_WORDS_DETECTED")).category, "no_words_detected");
+assert.equal(classifyGeminiError(new Error("NO_WORDS_DETECTED")).isExternalLimit, false);
+
+console.log("ALL MODEL SELECTION, SPELLING GUARDRAIL & ERROR CLASSIFICATION TESTS PASSED!");

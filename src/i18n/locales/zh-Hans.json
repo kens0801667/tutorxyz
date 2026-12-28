@@ -285,8 +285,9 @@
     "api_key_title": "Gemini API Key",
     "api_key_placeholder": "输入 AIzaSy... 开头的密钥",
     "cost_alert": {
-      "title": "费用提醒",
-      "content": "使用 Gemini API 可能会产生费用，具体取决于您的使用量与 Google Cloud 账单设置。请妥善保管您的密钥，避免外泄。"
+      "title": "费用与额度说明",
+      "content": "使用 Gemini API 可能会产生费用，具体取决于您的使用量与 Google Cloud 账单设置。请妥善保管您的密钥，避免外泄。",
+      "quota_note": "本服务通过您个人的 Google API Key 直连 Google Gemini，免费版有每分钟／每日请求与实时语音上限；若遇额度受限属 Google 端限制（非系统故障），可稍候重试或切换「极速语音」省额度。"
     },
     "no_key": "还没有密钥？",
     "get_key": "前往 Google AI Studio 申请",
@@ -366,5 +367,43 @@
     "start_practice": "开始练习",
     "skip": "跳过检测直接开始",
     "skip_note": "如果您不方便发声，可以选择直接略过。"
+  },
+  "api_status": {
+    "external_badge": "Google API 外部限制（非系统异常）",
+    "retry": "重试",
+    "open_settings": "前往系统设置",
+    "check_ai_studio": "查看 Google AI Studio 额度",
+    "byok_footer_note": "AI 功能由您个人的 Google Gemini API Key 驱动，免费版受 Google 每分钟与每日额度限制。",
+    "errors": {
+      "quota_exceeded": {
+        "title": "已达 Google Gemini API 额度或速率上限",
+        "desc": "这不是 tutorxyz 系统故障，而是您当前的 Google Gemini API Key 已达每分钟或每日免费请求上限（或账单额度不足）。",
+        "tip": "建议：稍等 1 分钟后重试、在设置中改用「极速语音」减少语音额度消耗，或前往 Google AI Studio 查看用量。"
+      },
+      "invalid_api_key": {
+        "title": "Gemini API Key 无效或未正确设置",
+        "desc": "Google 拒绝了当前的 API 密钥。请前往系统设置检查密钥是否完整复制，或在 Google AI Studio 重新创建密钥。"
+      },
+      "service_overloaded": {
+        "title": "Google AI 服务器目前高峰繁忙",
+        "desc": "Google Gemini 端暂时负载较高（非本系统异常），请稍候几秒后再试，或在设置中切换其他模型。"
+      },
+      "timeout": {
+        "title": "Google AI 响应超时",
+        "desc": "本次 AI 模型响应时间过长，系统已自动中止等待。请直接重试，或在设置中使用「自动选择最佳模型」。"
+      },
+      "network_error": {
+        "title": "网络连接中断",
+        "desc": "无法连接至 Google Gemini 服务，请确认您的网络连接正常后再试。"
+      },
+      "no_words_detected": {
+        "title": "未识别到英文单词",
+        "desc": "图片或文字中未检测到可用的英文单词，请更换较清晰的照片或重新输入单词后再试。"
+      },
+      "unknown": {
+        "title": "暂时无法完成请求",
+        "desc": "调用 AI 服务时发生未预期错误，请稍后重试；若持续发生，可先检查系统设置中的 API 密钥与模型。"
+      }
+    }
   }
 }

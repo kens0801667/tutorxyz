@@ -21,6 +21,8 @@ import {
   extractWordsFromImage,
   extractWordsFromText,
   isUserAbortedError,
+  classifyGeminiError,
+  ClassifiedGeminiError,
 } from './services/gemini';
 import { saveCustomList } from './services/history';
 import {
@@ -103,6 +105,7 @@ export default function App() {
   const [appConfig, setAppConfig] = useState<AppConfig | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [setupDraft, setSetupDraft] = useState<SetupDraft | null>(null);
+  const [setupError, setSetupError] = useState<ClassifiedGeminiError | null>(null);
 
   useEffect(() => {
     if (import.meta.env.DEV && accessToken && !appConfig && !isCheckingKey && !showApiKeySetup) {
@@ -460,6 +463,7 @@ export default function App() {
       selectedImage: config.selectedImage || null,
       imagePreview: config.imagePreview || null,
     });
+    setSetupError(null);
     setMode('micCheck');
     setIsGenerating(true);
 
@@ -537,27 +541,7 @@ export default function App() {
         return;
       }
       console.error(error);
-      const errMsg = String(error?.message || '');
-      const status = error?.status;
-      if (errMsg === 'NO_WORDS_DETECTED') {
-        alert(t('setup.errors.image_no_words'));
-      } else if (
-        status === 402 ||
-        status === 429 ||
-        errMsg.includes('RESOURCE_EXHAUSTED') ||
-        errMsg.includes('credits are depleted') ||
-        errMsg.toLowerCase().includes('quota')
-      ) {
-        alert(t('setup.errors.quota_exceeded'));
-      } else if (
-        errMsg.includes('API_KEY_INVALID') ||
-        errMsg.includes('API key not valid') ||
-        errMsg.includes('API Key is missing')
-      ) {
-        alert(t('setup.errors.invalid_api_key'));
-      } else {
-        alert(t('setup.errors.failed'));
-      }
+      setSetupError(classifyGeminiError(error));
       setMode('setup');
     } finally {
       if (generationAbortRef.current === controller) {
@@ -699,6 +683,7 @@ export default function App() {
     setSessionInfo(null);
     setSessionStartTime(null);
     setSetupDraft(null);
+    setSetupError(null);
     setCalendarSyncStatus('idle');
     pendingCalendarPayloadRef.current = null;
     pendingCalendarReauthRef.current = false;
@@ -897,7 +882,14 @@ export default function App() {
       <main className="flex-1 overflow-hidden relative">
         <Suspense fallback={screenFallback}>
           {mode === 'setup' && (
-            <SetupScreen onStart={handleStart} onHistoryStart={handleHistoricalStart} initialDraft={setupDraft} />
+            <SetupScreen
+              onStart={handleStart}
+              onHistoryStart={handleHistoricalStart}
+              initialDraft={setupDraft}
+              apiError={setupError}
+              onClearApiError={() => setSetupError(null)}
+              onOpenSettings={() => setShowApiKeySetup(true)}
+            />
           )}
           {mode === 'micCheck' && (
             <MicCheckScreen
@@ -926,12 +918,18 @@ export default function App() {
               words={words}
               onComplete={handleSpeakingComplete}
               onRestart={handleRestart}
+              onOpenSettings={() => setShowApiKeySetup(true)}
               teacherStyle={appConfig?.teacherStyle || 'enthusiastic'}
               volume={appConfig?.volume ?? 100}
             />
           )}
           {mode === 'written' && (
-            <WrittenScreen words={words} onComplete={handleWrittenComplete} onRestart={handleRestart} />
+            <WrittenScreen
+              words={words}
+              onComplete={handleWrittenComplete}
+              onRestart={handleRestart}
+              onOpenSettings={() => setShowApiKeySetup(true)}
+            />
           )}
           {mode === 'report' && (
             <ReportScreen

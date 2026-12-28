@@ -285,8 +285,9 @@
     "api_key_title": "Gemini API キー",
     "api_key_placeholder": "AIzaSy で始まるキーを入力",
     "cost_alert": {
-      "title": "料金に関する注意",
-      "content": "Gemini API の使用には料金が発生する場合があります。キーは厳重に管理してください。"
+      "title": "料金と利用枠に関する注意",
+      "content": "Gemini API の使用には料金が発生する場合があります。キーは厳重に管理してください。",
+      "quota_note": "本アプリはお客様個人の API キーで Google Gemini に直接接続します。無料枠には1分・1日あたりの回数や音声利用の上限があります（上限到達は Google 側の制限でありアプリの不具合ではありません）。"
     },
     "no_key": "キーをお持ちでないですか？",
     "get_key": "Google AI Studio で取得する",
@@ -366,5 +367,43 @@
     "start_practice": "練習を開始",
     "skip": "スキップして開始",
     "skip_note": "声を出せない環境の場合は、スキップを選択してください。"
+  },
+  "api_status": {
+    "external_badge": "Google API 利用制限（アプリ不具合ではありません）",
+    "retry": "再試行",
+    "open_settings": "設定を開く",
+    "check_ai_studio": "Google AI Studio で利用枠を確認",
+    "byok_footer_note": "AI機能は個人の Google Gemini API キーで動作し、Google 側の利用枠・レート制限が適用されます。",
+    "errors": {
+      "quota_exceeded": {
+        "title": "Google Gemini API の利用枠またはレート上限に達しました",
+        "desc": "アプリの不具合ではなく、ご利用中の Gemini API キーが Google 側の1分あたり・1日あたりの上限に達しています。",
+        "tip": "ヒント：1分ほど待って再試行するか、設定で「高速音声」に切り替えると音声利用枠を節約できます。Google AI Studio でも使用量を確認できます。"
+      },
+      "invalid_api_key": {
+        "title": "Gemini API キーが無効です",
+        "desc": "Google により現在の API キーが拒否されました。設定画面でキーが正しく入力されているか確認してください。"
+      },
+      "service_overloaded": {
+        "title": "Google AI サーバーが混雑しています",
+        "desc": "Google Gemini 側が一時的に高負荷です（アプリ不具合ではありません）。数秒後に再試行するか、別のモデルをお試しください。"
+      },
+      "timeout": {
+        "title": "Google AI からの応答がタイムアウトしました",
+        "desc": "AI モデルの応答に時間がかかりすぎたため中断しました。再試行するか、設定で「自動選択」をご利用ください。"
+      },
+      "network_error": {
+        "title": "ネットワーク接続エラー",
+        "desc": "Google Gemini サービスに接続できませんでした。インターネット接続を確認して再試行してください。"
+      },
+      "no_words_detected": {
+        "title": "英単語を検出できませんでした",
+        "desc": "画像またはテキストから英単語を読み取れませんでした。鮮明な写真に変えるか、テキストを入力し直してください。"
+      },
+      "unknown": {
+        "title": "リクエストを完了できませんでした",
+        "desc": "AI サービスの呼び出し中にエラーが発生しました。時間をおいて再試行するか、設定の API キーをご確認ください。"
+      }
+    }
   }
 }

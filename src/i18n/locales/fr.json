@@ -285,8 +285,9 @@
     "api_key_title": "Gemini API Key",
     "api_key_placeholder": "Entrez votre clé AIzaSy...",
     "cost_alert": {
-      "title": "Avis de frais",
-      "content": "L'usage API peut être facturé. Gardez votre clé secrète."
+      "title": "Avis de frais et de quota",
+      "content": "L'usage API peut être facturé. Gardez votre clé secrète.",
+      "quota_note": "Cette application utilise directement votre clé Google Gemini personnelle. L'offre gratuite comporte des limites par minute et par jour fixées par Google (ce n'est pas un bug de l'application)."
     },
     "no_key": "Pas de clé ?",
     "get_key": "Obtenir sur Google AI Studio",
@@ -366,5 +367,43 @@
     "start_practice": "Commencer la pratique",
     "skip": "Passer et commencer",
     "skip_note": "Si vous ne pouvez pas parler pour le moment, vous pouvez choisir de passer ce test."
+  },
+  "api_status": {
+    "external_badge": "Limite Google API (pas un bug de l'app)",
+    "retry": "Réessayer",
+    "open_settings": "Ouvrir les paramètres",
+    "check_ai_studio": "Vérifier le quota sur Google AI Studio",
+    "byok_footer_note": "Alimenté par votre propre clé Google Gemini API, soumis aux quotas Google par minute et par jour.",
+    "errors": {
+      "quota_exceeded": {
+        "title": "Quota ou limite de débit Google Gemini API atteinte",
+        "desc": "Il ne s'agit pas d'un bug de tutorxyz : votre clé Google Gemini API a atteint sa limite gratuite par minute ou par jour (ou son crédit est épuisé).",
+        "tip": "Conseil : patientez 1 minute puis réessayez, passez en « Voix rapide » dans les paramètres pour économiser le quota, ou vérifiez votre consommation sur Google AI Studio."
+      },
+      "invalid_api_key": {
+        "title": "Clé Gemini API invalide",
+        "desc": "Google a refusé votre clé actuelle. Vérifiez-la dans les paramètres ou créez-en une nouvelle sur Google AI Studio."
+      },
+      "service_overloaded": {
+        "title": "Serveurs Google AI temporairement saturés",
+        "desc": "Google Gemini connaît actuellement une forte affluence (ce n'est pas une panne de l'app). Réessayez dans quelques secondes."
+      },
+      "timeout": {
+        "title": "Délai d'attente Google AI dépassé",
+        "desc": "Le modèle a mis trop de temps à répondre. Réessayez ou utilisez la sélection automatique du modèle dans les paramètres."
+      },
+      "network_error": {
+        "title": "Erreur de connexion réseau",
+        "desc": "Impossible de joindre Google Gemini. Vérifiez votre connexion Internet puis réessayez."
+      },
+      "no_words_detected": {
+        "title": "Aucun mot anglais détecté",
+        "desc": "Aucun mot anglais n'a été reconnu dans l'image ou le texte. Essayez une photo plus nette ou saisissez vos mots manuellement."
+      },
+      "unknown": {
+        "title": "Impossible de terminer la requête",
+        "desc": "Une erreur inattendue s'est produite lors de l'appel à l'IA. Réessayez ou vérifiez votre clé API dans les paramètres."
+      }
+    }
   }
 }

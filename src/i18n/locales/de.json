@@ -285,8 +285,9 @@
     "api_key_title": "Gemini API Key",
     "api_key_placeholder": "Key eingeben (AIzaSy...)",
     "cost_alert": {
-      "title": "Kostenhinweis",
-      "content": "API-Nutzung kann Kosten verursachen. Key geheim halten."
+      "title": "Kosten- & Kontingenthinweis",
+      "content": "API-Nutzung kann Kosten verursachen. Key geheim halten.",
+      "quota_note": "Diese App verbindet sich direkt mit deinem persönlichen Google Gemini API Key. Im kostenlosen Tarif gelten Google-Limits pro Minute und Tag – eine Limit-Meldung ist kein App-Fehler."
     },
     "no_key": "Kein Key?",
     "get_key": "Bei Google AI Studio holen",
@@ -366,5 +367,43 @@
     "start_practice": "Übung starten",
     "skip": "Überspringen und starten",
     "skip_note": "Wenn du gerade nicht sprechen kannst, kannst du diesen Test überspringen."
+  },
+  "api_status": {
+    "external_badge": "Google-API-Limit (kein App-Fehler)",
+    "retry": "Erneut versuchen",
+    "open_settings": "Einstellungen öffnen",
+    "check_ai_studio": "Kontingent in Google AI Studio prüfen",
+    "byok_footer_note": "Läuft über deinen persönlichen Google Gemini API Key und unterliegt Googles Minuten- und Tageslimits.",
+    "errors": {
+      "quota_exceeded": {
+        "title": "Google Gemini API-Kontingent oder Ratenlimit erreicht",
+        "desc": "Dies ist kein Fehler von tutorxyz: Dein Google Gemini API Key hat das kostenlose Minuten- oder Tageslimit erreicht (oder kein Guthaben mehr).",
+        "tip": "Tipp: Warte ca. 1 Minute und versuche es erneut, nutze „Schnellstimme“ in den Einstellungen um Kontingent zu sparen, oder prüfe dein Kontingent in Google AI Studio."
+      },
+      "invalid_api_key": {
+        "title": "Ungültiger Gemini API Key",
+        "desc": "Google hat den aktuellen API Key abgelehnt. Bitte überprüfe ihn in den Einstellungen oder erstelle einen neuen Key in Google AI Studio."
+      },
+      "service_overloaded": {
+        "title": "Google-AI-Server derzeit stark ausgelastet",
+        "desc": "Google Gemini ist momentan stark ausgelastet (kein Fehler dieser App). Bitte versuche es in wenigen Sekunden erneut."
+      },
+      "timeout": {
+        "title": "Zeitüberschreitung bei Google AI",
+        "desc": "Das KI-Modell hat zu lange geantwortet und wurde abgebrochen. Bitte erneut versuchen oder automatische Modellwahl nutzen."
+      },
+      "network_error": {
+        "title": "Netzwerkverbindung unterbrochen",
+        "desc": "Keine Verbindung zu Google Gemini möglich. Bitte prüfe deine Internetverbindung und versuche es erneut."
+      },
+      "no_words_detected": {
+        "title": "Keine englischen Wörter erkannt",
+        "desc": "Im Bild oder Text wurden keine englischen Wörter gefunden. Bitte lade ein schärferes Foto hoch oder gib Wörter neu ein."
+      },
+      "unknown": {
+        "title": "Anfrage konnte nicht abgeschlossen werden",
+        "desc": "Beim Aufruf der KI ist ein unerwarteter Fehler aufgetreten. Bitte erneut versuchen oder API Key in den Einstellungen prüfen."
+      }
+    }
   }
 }

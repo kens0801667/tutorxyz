@@ -17,9 +17,16 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Word, TestResult, TeacherStyle } from '../types';
-import { startLiveSpeakingSession, LiveWordResult, LiveSpeakingSessionHandle } from '../services/gemini';
+import {
+  startLiveSpeakingSession,
+  LiveWordResult,
+  LiveSpeakingSessionHandle,
+  classifyGeminiError,
+  ClassifiedGeminiError,
+} from '../services/gemini';
 import { trackSpeakingResult } from '../services/analytics';
 import { MIC_DEVICE_STORAGE_KEY } from './MicCheckScreen';
+import { ApiErrorBanner } from './ApiErrorBanner';
 
 const LIVE_WAVE_MULTIPLIERS = [0.35, 0.6, 0.9, 1.0, 0.85, 0.55, 0.35];
 
@@ -27,14 +34,15 @@ interface Props {
   words: Word[];
   onComplete: (results: Partial<TestResult>[]) => void;
   onRestart: () => void;
+  onOpenSettings?: () => void;
   teacherStyle: TeacherStyle;
   volume: number;
 }
 
-export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, volume }: Props) {
+export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, teacherStyle, volume }: Props) {
   const { t, i18n } = useTranslation();
   const [isConnecting, setIsConnecting] = useState(true);
-  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [connectionError, setConnectionError] = useState<ClassifiedGeminiError | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [testFinished, setTestFinished] = useState(false);
@@ -462,15 +470,20 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
           onError: (err) => {
             if (!isActive || isFinishedRef.current) return;
             console.error('Live session error callback:', err);
-            setConnectionError(t('speaking.connection_error'));
+            setConnectionError(classifyGeminiError(err));
             setIsConnecting(false);
           },
-          onClose: () => {
+          onClose: (event) => {
             if (!isActive || isFinishedRef.current) return;
             if (allWordsDoneRef.current || wordResultsRef.current.size >= words.length) {
               finalizeTest();
             } else {
-              setConnectionError(t('speaking.connection_error'));
+              const classified = classifyGeminiError({
+                code: event?.code,
+                reason: event?.reason,
+                message: event?.reason || (event?.code ? `WebSocket closed (${event.code})` : ''),
+              });
+              setConnectionError(classified);
               setIsConnecting(false);
             }
           },
@@ -524,7 +537,7 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
       } catch (error) {
         console.error('Failed to initialize live session:', error);
         if (isActive) {
-          setConnectionError(t('speaking.connection_error'));
+          setConnectionError(classifyGeminiError(error));
           setIsConnecting(false);
           trackSpeakingResult({
             action: 'error',
@@ -803,11 +816,16 @@ export function SpeakingScreen({ words, onComplete, onRestart, teacherStyle, vol
             <p className="text-base sm:text-lg font-bold text-[#1B1B24]">{t('speaking.connecting')}</p>
           </div>
         ) : connectionError ? (
-          <div className="card-edtech p-6 sm:p-8 rounded-3xl text-center max-w-md w-full space-y-5 border-red-200">
-            <div className="w-16 h-16 bg-red-50 rounded-full flex items-center justify-center mx-auto">
-              <AlertCircle className="w-8 h-8 text-[#BA1A1A]" />
+          <div className="card-edtech p-6 sm:p-8 rounded-3xl text-center max-w-lg w-full space-y-5">
+            <div className="w-14 h-14 bg-[#FFF4EC] border border-[#FFD7B8] rounded-full flex items-center justify-center mx-auto">
+              <AlertCircle className="w-7 h-7 text-[#D97706]" />
             </div>
-            <p className="text-[#1B1B24] font-bold">{connectionError}</p>
+            <p className="text-[#1B1B24] font-bold text-base sm:text-lg">{t('speaking.connection_error')}</p>
+            <ApiErrorBanner
+              error={connectionError}
+              onOpenSettings={onOpenSettings}
+              compact
+            />
             <div className="flex flex-col gap-3">
               <button
                 type="button"
