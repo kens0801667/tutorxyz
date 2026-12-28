@@ -47,6 +47,9 @@ export interface BlindGraderOutcome {
   averageScore: number;
   summary: string;
   speakText: string;
+  heardWord?: string;
+  heardLetters?: string;
+  expectedCount?: number;
 }
 
 const SPOKEN_LETTER_ALIASES: Record<string, string> = {
@@ -249,6 +252,9 @@ export function extractSpelledLettersFromTranscript(
       spelledChunks.push(SPOKEN_LETTER_ALIASES[tok]);
     } else if (tok.length < targetLetters.length && isSubsequence(tok, targetLetters)) {
       spelledChunks.push(tok);
+    } else if (tok.length >= 2 && tok.length <= targetLetters.length + 2) {
+      // Also capture merged gibberish/repeated spelling chunks like "subsub" so they are never silently dropped
+      spelledChunks.push(tok);
     }
   }
 
@@ -314,6 +320,25 @@ function resolveLangBucket(lang: string): LangBucket {
   if (code.startsWith("fr")) return "fr";
   if (code.startsWith("de")) return "de";
   return "zh-Hant";
+}
+
+function buildOpeningPhrase(lang: LangBucket, cue: string): string {
+  switch (lang) {
+    case "zh-Hans":
+      return `你好，我们开始口说测验吧！第一题是「${cue}」，请说出它的英文发音，并把每个英文字母逐一拼出来！`;
+    case "ja":
+      return `こんにちは！テストを始めましょう！1問目は「${cue}」です。英語で発音して、アルファベットを1文字ずつスペルしてください！`;
+    case "ko":
+      return `안녕하세요! 말하기 테스트를 시작할게요! 첫 번째 단어는 '${cue}'입니다. 영어로 발음하고 알파벳을 하나씩 끝까지 말해 주세요!`;
+    case "es":
+      return `¡Hola! Empecemos la prueba oral. La primera palabra es "${cue}". ¿Cómo se pronuncia y se deletrea letra por letra en inglés?`;
+    case "fr":
+      return `Bonjour ! Commençons le test oral. Le premier mot est « ${cue} ». Comment se prononce-t-il et s'épelle-t-il lettre par lettre en anglais ?`;
+    case "de":
+      return `Hallo! Starten wir den Sprachtest. Das erste Wort ist „${cue}“. Wie spricht man es auf Englisch aus und wie buchstabiert man es Buchstabe für Buchstabe?`;
+    default:
+      return `你好，我們開始口說測驗吧！第一題是「${cue}」，請說出它的英文發音，並把每個英文字母逐一拼出來！`;
+  }
 }
 
 function buildAskNextPhrase(lang: LangBucket, index: number, cue: string): string {
@@ -747,6 +772,12 @@ export class LiveWordStateMachine {
     return { passedCount, averageScore, summary };
   }
 
+  getOpeningSpeakText(): string {
+    const first = this.getCurrentWord();
+    if (!first) return this.getRepeatSpeakText();
+    return buildOpeningPhrase(this.langBucket, first.translation);
+  }
+
   getRepeatSpeakText(): string {
     const active = this.getCurrentWord();
     if (!active) {
@@ -790,7 +821,8 @@ export class LiveWordStateMachine {
     passed: boolean,
     score: number,
     feedback: string,
-    mode: "passed" | "failed" | "skipped"
+    mode: "passed" | "failed" | "skipped",
+    heardInfo?: { heardWord?: string; heardLetters?: string; expectedCount?: number }
   ): BlindGraderOutcome {
     const active = this.getCurrentWord()!;
     const result: LiveWordResult = {
@@ -834,6 +866,9 @@ export class LiveWordStateMachine {
       allCompleted,
       ...stats,
       speakText,
+      heardWord: heardInfo?.heardWord,
+      heardLetters: heardInfo?.heardLetters,
+      expectedCount: heardInfo?.expectedCount,
     };
   }
 
@@ -1003,10 +1038,17 @@ export class LiveWordStateMachine {
       }
     }
 
+    const formattedHeardLetters = heardLetters ? heardLetters.toUpperCase().split("").join("-") : "";
+    const heardInfo = {
+      heardWord: rawHeardWord,
+      heardLetters: formattedHeardLetters,
+      expectedCount: targetLetters.length,
+    };
+
     // 3. Determine deterministic outcome!
     if (this.pronouncedCorrectly && this.spelledCorrectly) {
       const score = this.failedAttempts === 0 ? 100 : this.failedAttempts === 1 ? 90 : 85;
-      return this.finalizeCurrentWord(true, score, "Great job!", "passed");
+      return this.finalizeCurrentWord(true, score, "Great job!", "passed", heardInfo);
     }
 
     // Student pronounced right, hasn't attempted spelling yet -> prompt for spelling (not a failure!)
@@ -1020,6 +1062,7 @@ export class LiveWordStateMachine {
         currentWord: active,
         allCompleted: false,
         ...stats,
+        ...heardInfo,
         speakText: buildLocalizedSpeakText(this.langBucket, {
           verdict: "need_spelling",
           expectedCount: targetLetters.length,
@@ -1038,6 +1081,7 @@ export class LiveWordStateMachine {
         currentWord: active,
         allCompleted: false,
         ...stats,
+        ...heardInfo,
         speakText: buildLocalizedSpeakText(this.langBucket, {
           verdict: "need_pronunciation",
         }),
@@ -1048,7 +1092,7 @@ export class LiveWordStateMachine {
     this.failedAttempts += 1;
 
     if (this.failedAttempts >= this.maxFailedAttempts) {
-      return this.finalizeCurrentWord(false, 50, "Keep practicing spelling!", "failed");
+      return this.finalizeCurrentWord(false, 50, "Keep practicing spelling!", "failed", heardInfo);
     }
 
     const stats = this.getSummaryStats();
@@ -1074,6 +1118,7 @@ export class LiveWordStateMachine {
       currentWord: active,
       allCompleted: false,
       ...stats,
+      ...heardInfo,
       speakText: buildLocalizedSpeakText(this.langBucket, {
         verdict,
         cue: active.translation,

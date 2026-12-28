@@ -6,7 +6,6 @@ import {
   Session,
   ThinkingConfig,
   ThinkingLevel,
-  EndSensitivity,
 } from "@google/genai";
 import { Word, TestQuestion, MultipleChoiceQuestion, FillInTheBlankQuestion, TeacherStyle } from "../types";
 import { logApiError } from "./logger";
@@ -1387,6 +1386,8 @@ export interface LiveSpeakingSessionHandle {
   sendToolResponse: (params: Parameters<Session["sendToolResponse"]>[0]) => void;
   close: () => void;
   getCurrentWord: () => { index: number; word: string; translation: string } | null;
+  startOpening: () => void;
+  submitAudioTurn: (pcm16Bytes: Uint8Array, sampleRate?: number) => Promise<BlindGraderOutcome | null>;
   requestRepeat: () => void;
   requestHint: () => void;
   skipCurrentWord: (feedback?: string) => BlindGraderOutcome | null;
@@ -1397,6 +1398,8 @@ export interface LiveSpeakingCallbacks {
   onInterrupted: () => void;
   onWordResult: (result: LiveWordResult, completedCount: number, totalCount: number) => void;
   onTestFinished: (score: number, feedback: string) => void;
+  onSpeechGraded?: (outcome: BlindGraderOutcome) => void;
+  onGradingStateChange?: (isGrading: boolean) => void;
   onOutputTranscript?: (text: string) => void;
   onInputTranscript?: (text: string) => void;
   onTurnComplete?: () => void;
@@ -1404,16 +1407,195 @@ export interface LiveSpeakingCallbacks {
   onClose?: (event?: any) => void;
 }
 
-function getLocalizedLiveCueExample(lang: string, firstCue: string): string {
-  const cue = firstCue || "apple";
-  const code = lang.toLowerCase();
-  if (code.startsWith("ko")) return `첫 번째 단어는 '${cue}'입니다. 영어로 어떻게 발음하고 철자를 말하나요?`;
-  if (code.startsWith("ja")) return `1問目は「${cue}」です。英語でどう発音して、どう綴りますか？`;
-  if (code.startsWith("zh-cn") || code.startsWith("zh-hans")) return `第一题是「${cue}」，请问它的英文单词怎么读、怎么拼？`;
-  if (code.startsWith("es")) return `La primera palabra es "${cue}". ¿Cómo se pronuncia y se deletrea en inglés?`;
-  if (code.startsWith("fr")) return `Le premier mot est « ${cue} ». Comment se prononce-t-il et s'épelle-t-il en anglais ?`;
-  if (code.startsWith("de")) return `Das erste Wort ist „${cue}“. Wie spricht man es auf Englisch aus und wie buchstabiert man es?`;
-  return `第一題是『${cue}』，請問它的英文單字怎麼唸、怎麼拼？`;
+export interface TranscribedStudentSpeech {
+  heardWord: string;
+  heardLetters: string[];
+  studentIntent: "answer" | "repeat" | "hint" | "skip";
+}
+
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+  if (typeof Buffer !== "undefined") {
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
+  }
+  const chunkSize = 8192;
+  let binary = "";
+  for (let i = 0; i < bytes.byteLength; i += chunkSize) {
+    const slice = bytes.subarray(i, Math.min(i + chunkSize, bytes.byteLength));
+    binary += String.fromCharCode(...slice);
+  }
+  return btoa(binary);
+}
+
+export function encodePcm16ToWavBase64(pcmBytes: Uint8Array, sampleRate = 16000): string {
+  const wav = new Uint8Array(44 + pcmBytes.byteLength);
+  const view = new DataView(wav.buffer);
+  const writeStr = (offset: number, s: string) => {
+    for (let i = 0; i < s.length; i++) wav[offset + i] = s.charCodeAt(i);
+  };
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + pcmBytes.byteLength, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, "data");
+  view.setUint32(40, pcmBytes.byteLength, true);
+  wav.set(pcmBytes, 44);
+  return uint8ArrayToBase64(wav);
+}
+
+const STATELESS_ASR_MODEL_PRIORITY = [
+  "gemini-3.1-flash-lite",
+  "gemini-3.1-flash-lite-preview",
+  "gemini-2.5-flash",
+  "gemini-3-flash-preview",
+  "gemini-2.5-flash-lite",
+];
+
+/**
+ * Stateless Blind Phonetic Audio Transcriber:
+ * Has ZERO target-word knowledge and ZERO conversation history, eliminating LLM spelling auto-correction
+ * (e.g., preserves literal ["S","U","B","S","U","B"] or ["S","C","H","D","U","L","E"] verbatim).
+ */
+export async function transcribeStudentSpeakingTurn(
+  pcm16Bytes: Uint8Array,
+  lang: string,
+  sampleRate = 16000
+): Promise<TranscribedStudentSpeech> {
+  const ai = getAI();
+  const available = await listAvailableModels();
+  const availableSet = new Set(available.standard || []);
+  const orderedCandidates: string[] = [];
+  const seen = new Set<string>();
+  const pushUnique = (m?: string) => {
+    if (m && !seen.has(m)) {
+      seen.add(m);
+      orderedCandidates.push(m);
+    }
+  };
+
+  if (userModelPreference !== AUTO_MODEL) {
+    pushUnique(resolvedStandardModel);
+  }
+  for (const preferred of STATELESS_ASR_MODEL_PRIORITY) {
+    if (availableSet.size === 0 || availableSet.has(preferred)) {
+      pushUnique(preferred);
+    }
+  }
+  pushUnique(resolvedStandardModel);
+  for (const fallback of FALLBACK_STANDARD_MODELS) {
+    pushUnique(fallback);
+  }
+
+  const wavBase64 = encodePcm16ToWavBase64(pcm16Bytes, sampleRate);
+  const langName = getLangName(lang);
+  const prompt = `You are a strict forensic acoustic transcriber for an English vocabulary spelling exam.
+Listen carefully ONLY to the exact spoken sounds in this short audio clip.
+
+Return JSON with:
+1. "heardWord": The English word the student pronounced as a whole word (e.g. "subject", "schedule", "dog"), or "" if they only spelled individual letters or spoke in ${langName}.
+2. "heardLetters": An array of the EXACT individual English alphabet letters spoken aloud one by one, in exact acoustic order (e.g. ["S","U","B","S","U","B"], ["S","C","H","D","U","L","E"], ["S","C","H","E"], ["D","O","G"]), or [] if no individual letters were spelled.
+3. "studentIntent":
+   - "repeat" ONLY if the student explicitly asked to repeat the question (in ${langName} or English).
+   - "hint" ONLY if the student explicitly asked for a hint.
+   - "skip" ONLY if the student explicitly asked to skip this word.
+   - "answer" in all other cases (including silence or unclear speech).
+
+CRITICAL ANTI-CORRECTION RULES:
+- Students frequently make spelling mistakes, repeat letters (like S-U-B-S-U-B), skip middle letters (like S-C-H-D-U-L-E), or stop early (like S-C-H-E).
+- DO NOT auto-correct, DO NOT use English dictionary spelling knowledge, and DO NOT insert any letter you did not explicitly hear spoken!
+- Even if heardWord is "subject" or "schedule", transcribe heardLetters purely from the audio phonemes — nonsense or incomplete sequences like ["S","U","B","S","U","B"] or ["S","C","H","D","U","L","E"] MUST be preserved verbatim!`;
+
+  let lastError: any = null;
+  for (const model of orderedCandidates.slice(0, 4)) {
+    const baseRequest: Parameters<GoogleGenAI["models"]["generateContent"]>[0] = {
+      model,
+      contents: [
+        {
+          parts: [
+            { inlineData: { data: wavBase64, mimeType: "audio/wav" } },
+            { text: prompt },
+          ],
+        },
+      ],
+      config: {
+        temperature: 0,
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            heardWord: { type: Type.STRING },
+            heardLetters: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+            },
+            studentIntent: { type: Type.STRING },
+          },
+          required: ["heardWord", "heardLetters", "studentIntent"],
+        },
+      },
+    };
+
+    try {
+      const thinkingConfig = getFastThinkingConfig(model);
+      let response;
+      if (thinkingConfig) {
+        try {
+          response = await callGenerateContentWithTimeout(
+            ai,
+            { ...baseRequest, config: { ...baseRequest.config, thinkingConfig } },
+            12000
+          );
+        } catch (err) {
+          if (isThinkingConfigError(err)) {
+            response = await callGenerateContentWithTimeout(ai, baseRequest, 12000);
+          } else {
+            throw err;
+          }
+        }
+      } else {
+        response = await callGenerateContentWithTimeout(ai, baseRequest, 12000);
+      }
+
+      const parsed = parseJsonResponse<{
+        heardWord?: string;
+        heardLetters?: string[];
+        studentIntent?: string;
+      }>(response, { heardWord: "", heardLetters: [], studentIntent: "answer" });
+
+      const intentRaw = String(parsed.studentIntent || "answer").toLowerCase();
+      const studentIntent: "answer" | "repeat" | "hint" | "skip" =
+        intentRaw === "repeat" || intentRaw === "hint" || intentRaw === "skip"
+          ? intentRaw
+          : "answer";
+
+      const heardLetters = Array.isArray(parsed.heardLetters)
+        ? parsed.heardLetters
+            .map((ch) => String(ch || "").trim().toUpperCase())
+            .filter(Boolean)
+        : [];
+
+      return {
+        heardWord: String(parsed.heardWord || "").trim(),
+        heardLetters,
+        studentIntent,
+      };
+    } catch (error) {
+      lastError = error;
+      if (isInvalidApiKeyError(error)) throw error;
+      console.warn(
+        `Stateless ASR model "${model}" failed (${(error as any)?.status || (error as any)?.message || "error"}), trying next...`
+      );
+    }
+  }
+
+  logApiError("Gemini", "transcribeStudentSpeakingTurn", lastError, { lang });
+  throw lastError || new Error("Speech transcription failed");
 }
 
 export async function startLiveSpeakingSession(
@@ -1428,73 +1610,50 @@ export async function startLiveSpeakingSession(
 
   const langName = getLangName(lang);
   const stateMachine = new LiveWordStateMachine(words, lang);
-  const firstWord = stateMachine.getCurrentWord();
   let finishTriggered = false;
-  // Prevent the Live model from looping submitStudentSpeech multiple times for a single student turn
-  // before finishing its spoken response (which would double-count failedAttempts).
-  let gradeLockedUntilTurnComplete = false;
-  let lastGraderResponsePayload: Record<string, any> | null = null;
+  let isGradingTurn = false;
+  let openingSent = false;
 
   let stylePrompt = "";
   switch (teacherStyle) {
     case "enthusiastic":
-      stylePrompt = `【Your Voice Style: Enthusiastic & Warm】
-Speak with warm, upbeat, encouraging energy in ${langName}.`;
+      stylePrompt = `【Voice Style: Enthusiastic & Warm】Speak with upbeat, warm, encouraging energy in ${langName}.`;
       break;
     case "strict":
-      stylePrompt = `【Your Voice Style: Clear & Focused】
-Speak clearly, concisely, and steadily in ${langName}.`;
+      stylePrompt = `【Voice Style: Clear & Focused】Speak clearly, concisely, and steadily in ${langName}.`;
       break;
     case "socratic":
-      stylePrompt = `【Your Voice Style: Patient & Gentle】
-Speak warmly, patiently, and encouragingly in ${langName}.`;
+      stylePrompt = `【Voice Style: Patient & Gentle】Speak warmly, patiently, and encouragingly in ${langName}.`;
       break;
     case "humorous":
-      stylePrompt = `【Your Voice Style: Friendly & Playful】
-Speak in a cheerful, lighthearted tone in ${langName}.`;
+      stylePrompt = `【Voice Style: Friendly & Playful】Speak in a cheerful, lighthearted tone in ${langName}.`;
       break;
   }
 
-  // BLIND-LIVE ARCHITECTURE:
-  // The Live model NEVER sees the secret English target words!
-  // It acts strictly as (1) a literal ear reporting what the student actually said via `submitStudentSpeech`,
-  // and (2) a natural teacher voice speaking the exact `speakText` returned by our deterministic frontend grader.
-  const systemInstruction = `You are the voice interface of "Teacher Gemini", an English vocabulary tutor speaking strictly in ${langName}.
+  // DECOUPLED READ-ONLY LIVE VOICE ARCHITECTURE:
+  // - Listening/Transcription is handled by stateless `transcribeStudentSpeakingTurn` (zero LLM spelling hallucination, zero mic echo).
+  // - Grading & Progress are 100% deterministic in `LiveWordStateMachine`.
+  // - Gemini Live acts STRICTLY as a low-latency verbatim voice broadcaster with ZERO tools and ZERO mic audio input!
+  //   (Eliminates stray "太棒了" chatter, echo cutoffs, and duplicate finishTest closing repeats.)
+  const systemInstruction = `You are the voice synthesizer of "Teacher Gemini", speaking strictly in ${langName}.
 
-CRITICAL ARCHITECTURE — BLIND VOICE INTERFACE (NO SELF-GRADING):
-- You DO NOT know the secret English answers for ANY of the ${words.length} questions, and you DO NOT grade on your own!
-- Our backend grading engine holds all secret answers, checks every single letter strictly, tracks progress, and gives you the exact response (\`speakText\`) to read aloud.
-- NEVER guess, correct, auto-complete, or invent any English spelling or answer!
+STRICT VERBATIM BROADCASTER RULES:
+1. Whenever you receive a message starting with "SAY:", read ONLY the exact sentence after "SAY:" aloud naturally in ${langName}. Never pronounce the prefix "SAY:".
+2. NEVER add greetings, praise ("太棒了", "Great job"), extra sentences, XML tags, commentary, or extra English letters beyond what is written after "SAY:".
+3. NEVER repeat anything from a previous turn.
+4. Once you finish reading that exact sentence, stop speaking immediately and stay silent until the next "SAY:" message arrives.
+5. NEVER switch languages away from ${langName} (except for English words/letters explicitly written after "SAY:").
 
-MANDATORY TURN PROTOCOL — FOLLOW EVERY SINGLE TIME:
-1. **When the student finishes speaking (answering, pronouncing, spelling, or asking for repeat/hint/skip)**:
-   - DO NOT speak your own verdict first!
-   - IMMEDIATELY call \`submitStudentSpeech\` with:
-     - \`heardWord\`: the exact English word the student pronounced (or "" if they only spelled letters).
-     - \`heardLetters\`: the EXACT literal sequence of English letters you actually heard them spell aloud, separated by hyphens (e.g. "S-C-H-E" if they stopped after E, or "S-C-H-D-U-L-E" if they skipped a letter, or "" if they did not spell). **CRITICAL ANTI-AUTOCORRECT RULE: Even if the student pronounced the English word first (e.g. 'schedule'), NEVER infer, insert, or restore any skipped letter! Count every single letter actually spoken aloud and report ONLY those exact letters (e.g. if you hear 7 letters 'S-C-H-D-U-L-E', report 'S-C-H-D-U-L-E', NOT 8 letters)!**
-     - \`studentIntent\`: "answer" (default), or "repeat" / "hint" / "skip" if the student asked for that.
-2. **When you receive the tool response containing \`speakText\`**:
-   - Read / speak \`speakText\` aloud naturally in ${langName} using your teacher voice style.
-   - Stay 100% faithful to \`speakText\` — NEVER add, reveal, or guess any English letters that are not explicitly written inside \`speakText\`!
-   - NEVER switch to any language other than ${langName} (except for English words/letters explicitly present in \`speakText\`).
-3. **When the tool response has \`allCompleted: true\`**:
-   - Speak \`speakText\` aloud warmly in ${langName}, and IMMEDIATELY call \`finishTest\` with the exact \`averageScore\` provided!
-   - NEVER call \`finishTest\` before \`allCompleted: true\` is returned.
-
-${stylePrompt}
-
-SESSION START (Word #1 of ${words.length}):
-- Word #1 meaning cue (${langName}): "${firstWord?.translation || ""}"
-- Greet the student briefly in ${langName} (1 short sentence), then IMMEDIATELY ask Word #1 by saying ONLY its ${langName} cue ("${firstWord?.translation || ""}") — e.g., "${getLocalizedLiveCueExample(lang, firstWord?.translation || "")}" — and ask the student to pronounce the English word and spell EVERY letter one by one!`;
+${stylePrompt}`;
 
   try {
     const sessionPromise = getAI().live.connect({
       model: resolvedLiveModel,
       callbacks: {
         onopen: () => {
-          console.log(`Live session opened (Blind-Live Grader) with model: ${resolvedLiveModel}`);
+          console.log(`Live voice broadcaster opened with model: ${resolvedLiveModel}`);
         },
-        onmessage: async (message: LiveServerMessage) => {
+        onmessage: (message: LiveServerMessage) => {
           const parts = message.serverContent?.modelTurn?.parts;
           if (parts && parts.length > 0) {
             for (const part of parts) {
@@ -1509,129 +1668,12 @@ SESSION START (Word #1 of ${words.length}):
             callbacks.onOutputTranscript?.(message.serverContent.outputTranscription.text);
           }
 
-          if (message.serverContent?.inputTranscription?.text) {
-            // Genuine new student speech arrived -> unlock grader for this turn
-            gradeLockedUntilTurnComplete = false;
-            stateMachine.appendInputTranscript(message.serverContent.inputTranscription.text);
-            callbacks.onInputTranscript?.(message.serverContent.inputTranscription.text);
-          }
-
           if (message.serverContent?.turnComplete) {
-            gradeLockedUntilTurnComplete = false;
             callbacks.onTurnComplete?.();
           }
 
           if (message.serverContent?.interrupted) {
-            gradeLockedUntilTurnComplete = false;
             callbacks.onInterrupted();
-          }
-
-          if (message.toolCall?.functionCalls?.length) {
-            const responses: Array<{ id?: string; name?: string; response: Record<string, any> }> = [];
-            let processedSpeechInBatch = false;
-
-            for (const call of message.toolCall.functionCalls) {
-              if (call.name === "submitStudentSpeech") {
-                if (processedSpeechInBatch || (gradeLockedUntilTurnComplete && lastGraderResponsePayload)) {
-                  responses.push({
-                    id: call.id,
-                    name: call.name,
-                    response: lastGraderResponsePayload
-                      ? {
-                          ...lastGraderResponsePayload,
-                          status: "ALREADY_EVALUATED_THIS_TURN",
-                          instruction: `Already evaluated this turn! Do NOT call submitStudentSpeech again until the student speaks next. Speak this message aloud in ${langName}: "${lastGraderResponsePayload.speakText}" and then wait quietly.`,
-                        }
-                      : {
-                          status: "IGNORED_DUPLICATE_IN_BATCH",
-                          instruction: "Already evaluated this student turn. Wait for the student to speak again.",
-                        },
-                  });
-                  continue;
-                }
-                processedSpeechInBatch = true;
-                gradeLockedUntilTurnComplete = true;
-
-                const args = (call.args || {}) as any;
-                const outcome = stateMachine.submitStudentSpeech({
-                  heardWord: args.heardWord,
-                  heardLetters: args.heardLetters,
-                  studentIntent: args.studentIntent,
-                });
-
-                // Advance UI synchronously BEFORE sending the spoken script back to Live!
-                if (outcome.advancedWord && outcome.recordedResult) {
-                  callbacks.onWordResult(
-                    outcome.recordedResult,
-                    outcome.completedCount,
-                    outcome.totalCount
-                  );
-                }
-
-                const payload = {
-                  verdict: outcome.verdict,
-                  completedCount: outcome.completedCount,
-                  totalCount: outcome.totalCount,
-                  allCompleted: outcome.allCompleted,
-                  averageScore: outcome.averageScore,
-                  speakText: outcome.speakText,
-                  instruction: outcome.allCompleted
-                    ? `All ${outcome.totalCount} words are complete! Speak this exact message aloud in ${langName}: "${outcome.speakText}" — and IMMEDIATELY call finishTest with score=${outcome.averageScore} and feedback="${outcome.speakText}".`
-                    : `Speak this message aloud naturally in ${langName}: "${outcome.speakText}". Do NOT add or reveal any extra English letters! Then wait quietly for the student to speak.`,
-                };
-                lastGraderResponsePayload = payload;
-
-                responses.push({
-                  id: call.id,
-                  name: call.name,
-                  response: payload,
-                });
-              } else if (call.name === "finishTest") {
-                const active = stateMachine.getCurrentWord();
-                if (active) {
-                  const repeatText = stateMachine.getRepeatSpeakText();
-                  console.warn(
-                    `Blocked premature finishTest call (${stateMachine.getCompletedCount()}/${words.length} completed).`
-                  );
-                  responses.push({
-                    id: call.id,
-                    name: call.name,
-                    response: {
-                      status: "REJECTED_INCOMPLETE",
-                      completedCount: stateMachine.getCompletedCount(),
-                      totalCount: words.length,
-                      speakText: repeatText,
-                      instruction: `REJECTED: Only ${stateMachine.getCompletedCount()}/${words.length} words completed! Speak this message in ${langName}: "${repeatText}" and wait for the student.`,
-                    },
-                  });
-                } else {
-                  const args = (call.args || {}) as any;
-                  const stats = stateMachine.getSummaryStats();
-                  if (!finishTriggered) {
-                    finishTriggered = true;
-                    callbacks.onTestFinished(
-                      typeof args.score === "number"
-                        ? Math.max(0, Math.min(100, Math.round(args.score)))
-                        : stats.averageScore,
-                      String(args.feedback || "測驗完成！")
-                    );
-                  }
-                  responses.push({
-                    id: call.id,
-                    name: call.name,
-                    response: { status: "finished" },
-                  });
-                }
-              }
-            }
-
-            if (responses.length > 0) {
-              sessionPromise
-                .then((session) => {
-                  session.sendToolResponse({ functionResponses: responses });
-                })
-                .catch((err) => console.error("Failed to send tool response:", err));
-            }
           }
         },
         onclose: (event) => {
@@ -1654,78 +1696,18 @@ SESSION START (Word #1 of ${words.length}):
       config: {
         responseModalities: [Modality.AUDIO],
         outputAudioTranscription: {},
-        inputAudioTranscription: {},
-        realtimeInputConfig: {
-          automaticActivityDetection: {
-            endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
-            silenceDurationMs: 1200,
-          },
-        },
         speechConfig: {
           voiceConfig: { prebuiltVoiceConfig: { voiceName: getVoiceConfig(teacherStyle).voiceName } },
         },
         systemInstruction,
-        tools: [
-          {
-            functionDeclarations: [
-              {
-                name: "submitStudentSpeech",
-                description:
-                  "MANDATORY: Call immediately after EVERY student utterance to report the exact literal English word and exact literal letters you heard. The grading engine evaluates the answer and returns `speakText` for you to say aloud.",
-                parameters: {
-                  type: Type.OBJECT,
-                  properties: {
-                    heardWord: {
-                      type: Type.STRING,
-                      description:
-                        "The exact English word the student pronounced aloud (e.g. 'schedule', 'dog'), or '' if they only spelled letters without pronouncing a word.",
-                    },
-                    heardLetters: {
-                      type: Type.STRING,
-                      description:
-                        "The EXACT literal English letters the student spelled aloud separated by hyphens (e.g. 'S-C-H-E', 'S-C-H-D-U-L-E', 'D-O-G'), or '' if they did not spell any letters. CRITICAL: Even if heardWord was spoken right before spelling, NEVER infer or insert a skipped letter — report ONLY the exact letters spoken aloud!",
-                    },
-                    studentIntent: {
-                      type: Type.STRING,
-                      description:
-                        "One of 'answer' (default when student attempts the word/spelling), 'repeat', 'hint', or 'skip'.",
-                    },
-                  },
-                  required: ["heardWord", "heardLetters"],
-                },
-              },
-              {
-                name: "finishTest",
-                description:
-                  "ONLY call after submitStudentSpeech returns allCompleted=true. Early calls will be rejected.",
-                parameters: {
-                  type: Type.OBJECT,
-                  properties: {
-                    score: {
-                      type: Type.NUMBER,
-                      description: "Final overall averageScore returned by submitStudentSpeech.",
-                    },
-                    feedback: {
-                      type: Type.STRING,
-                      description: `Final overall closing feedback in ${langName}.`,
-                    },
-                  },
-                  required: ["score", "feedback"],
-                },
-              },
-            ],
-          },
-        ],
       },
     });
 
     const rawSession = await sessionPromise;
 
-    const speakDirective = (textToSpeak: string, isAllDone = false, avgScore = 0) => {
+    const speakVerbatim = (textToSpeak: string) => {
       rawSession.sendRealtimeInput({
-        text: isAllDone
-          ? `SYSTEM DIRECTIVE: All words are now completed! Speak this message aloud naturally in ${langName}: "${textToSpeak}" — and IMMEDIATELY call finishTest with score=${avgScore} and feedback="${textToSpeak}".`
-          : `SYSTEM DIRECTIVE: Speak this exact message aloud naturally in ${langName} without adding any extra English letters: "${textToSpeak}" — then wait for the student.`,
+        text: `SAY: ${textToSpeak}`,
       });
     };
 
@@ -1735,15 +1717,71 @@ SESSION START (Word #1 of ${words.length}):
       sendToolResponse: (params) => rawSession.sendToolResponse(params),
       close: () => rawSession.close(),
       getCurrentWord: () => stateMachine.getCurrentWord(),
+      startOpening: () => {
+        if (openingSent) return;
+        openingSent = true;
+        speakVerbatim(stateMachine.getOpeningSpeakText());
+      },
+      submitAudioTurn: async (pcm16Bytes: Uint8Array, sampleRate = 16000) => {
+        if (isGradingTurn || finishTriggered || pcm16Bytes.byteLength < 3200) {
+          return null;
+        }
+        isGradingTurn = true;
+        callbacks.onGradingStateChange?.(true);
+
+        try {
+          const transcribed = await transcribeStudentSpeakingTurn(pcm16Bytes, lang, sampleRate);
+          const joinedLetters = transcribed.heardLetters.join("-");
+          const transcriptLine = [transcribed.heardWord, joinedLetters].filter(Boolean).join(" · ");
+          if (transcriptLine) {
+            callbacks.onInputTranscript?.(transcriptLine);
+          }
+
+          const outcome = stateMachine.submitStudentSpeech({
+            heardWord: transcribed.heardWord,
+            heardLetters: joinedLetters,
+            studentIntent: transcribed.studentIntent,
+          });
+
+          callbacks.onSpeechGraded?.(outcome);
+
+          if (outcome.advancedWord && outcome.recordedResult) {
+            callbacks.onWordResult(
+              outcome.recordedResult,
+              outcome.completedCount,
+              outcome.totalCount
+            );
+          }
+
+          // Speak the exact verdict / next-question / closing message ONCE!
+          speakVerbatim(outcome.speakText);
+
+          // If all words are complete, trigger finish immediately while the SINGLE closing line plays out!
+          if (outcome.allCompleted && !finishTriggered) {
+            finishTriggered = true;
+            callbacks.onTestFinished(outcome.averageScore, outcome.speakText);
+          }
+
+          return outcome;
+        } finally {
+          isGradingTurn = false;
+          callbacks.onGradingStateChange?.(false);
+        }
+      },
       requestRepeat: () => {
-        speakDirective(stateMachine.getRepeatSpeakText());
+        if (finishTriggered) return;
+        speakVerbatim(stateMachine.getRepeatSpeakText());
       },
       requestHint: () => {
-        speakDirective(stateMachine.getHintSpeakText());
+        if (finishTriggered) return;
+        speakVerbatim(stateMachine.getHintSpeakText());
       },
       skipCurrentWord: (feedback?: string) => {
+        if (finishTriggered) return null;
         const skippedOutcome = stateMachine.skipCurrentWord(feedback || "Skipped");
         if (!skippedOutcome) return null;
+
+        callbacks.onSpeechGraded?.(skippedOutcome);
 
         if (skippedOutcome.recordedResult) {
           callbacks.onWordResult(
@@ -1753,11 +1791,12 @@ SESSION START (Word #1 of ${words.length}):
           );
         }
 
-        speakDirective(
-          skippedOutcome.speakText,
-          skippedOutcome.allCompleted,
-          skippedOutcome.averageScore
-        );
+        speakVerbatim(skippedOutcome.speakText);
+
+        if (skippedOutcome.allCompleted && !finishTriggered) {
+          finishTriggered = true;
+          callbacks.onTestFinished(skippedOutcome.averageScore, skippedOutcome.speakText);
+        }
 
         return skippedOutcome;
       },

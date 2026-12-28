@@ -170,7 +170,11 @@
     "prompt_title": "Di en inglés y deletrea \"{{meaning}}\"",
     "letters_count": "{{count}} letras",
     "finished_encouragement": "¡Tu pronunciación suena genial! Completa el breve test escrito para ver tu informe.",
-    "word_needs_practice": "Repasar"
+    "word_needs_practice": "Repasar",
+    "analyzing_speech": "Analizando tu pronunciación y deletreo...",
+    "recording_speech": "Grabando… haz una pausa al terminar o pulsa el botón",
+    "done_speaking_btn": "Terminé de hablar",
+    "heard_prefix": "Se escuchó:"
   },
   "written": {
     "title": "Prueba Escrita",

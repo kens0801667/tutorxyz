@@ -170,7 +170,11 @@
     "prompt_title": "\"{{meaning}}\"의 영단어를 말하고 철자를 읊어 보세요",
     "letters_count": "{{count}}글자",
     "finished_encouragement": "발음이 점점 더 자연스러워지고 있어요! 이제 필기 퀴즈를 마치고 리포트를 확인해요!",
-    "word_needs_practice": "복습 추천"
+    "word_needs_practice": "복습 추천",
+    "analyzing_speech": "발음과 철자를 확인하는 중...",
+    "recording_speech": "녹음 중… 다 말하고 잠시 기다리거나 아래 버튼을 눌러 주세요",
+    "done_speaking_btn": "다 말했어요 · 확인하기",
+    "heard_prefix": "방금 들린 내용:"
   },
   "written": {
     "title": "필기 테스트",

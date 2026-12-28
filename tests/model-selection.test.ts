@@ -278,12 +278,31 @@ assert.equal(detectUnambiguousPartialSpellingInTranscript("schedule s c h e d u 
 assert.equal(detectUnambiguousPartialSpellingInTranscript("schedule s c h e t u l e", "schedule"), null);
 assert.equal(detectUnambiguousPartialSpellingInTranscript("book", "book"), null);
 
-// 6h. Safe hints never leak the full word
+// 6h. Safe hints & opening cue never leak the full word
 const smHint = new LiveWordStateMachine([{ word: "schedule", translation: "時間表" }], "zh-Hant");
+const openingCue = smHint.getOpeningSpeakText();
+assert.ok(openingCue.includes("時間表") && !openingCue.toLowerCase().includes("schedule"));
 const hint1 = smHint.getHintSpeakText();
 const hint2 = smHint.getHintSpeakText();
 assert.ok(hint1.includes("8") && !hint1.toLowerCase().includes("schedule"));
 assert.ok(hint2.includes("S") && !hint2.toLowerCase().includes("schedule"));
+
+// 6i. Nonsense / repeated middle spelling ("subject" -> "S-U-B-S-U-B") MUST be rejected and surface heardLetters
+const smSubject = new LiveWordStateMachine([{ word: "subject", translation: "科目" }], "zh-Hant", 4);
+const subsubAttempt = smSubject.submitStudentSpeech({
+  heardWord: "subject",
+  heardLetters: "S-U-B-S-U-B",
+});
+assert.equal(subsubAttempt.verdict, "wrong_spelling");
+assert.equal(subsubAttempt.advancedWord, false);
+assert.equal(subsubAttempt.heardLetters, "S-U-B-S-U-B");
+assert.equal(detectUnambiguousPartialSpellingInTranscript("subject subsub", "subject"), "subsub");
+const subjectPass = smSubject.submitStudentSpeech({
+  heardWord: "subject",
+  heardLetters: "S-U-B-J-E-C-T",
+});
+assert.equal(subjectPass.verdict, "passed_all_completed");
+assert.equal(subjectPass.recordedResult?.passed, true);
 
 // Test 7: classifyGeminiError distinguishes Google API quota / external limits cleanly
 assert.equal(classifyGeminiError({ status: 429, message: "RESOURCE_EXHAUSTED" }).category, "quota_exceeded");

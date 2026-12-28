@@ -103,28 +103,11 @@ function containsRemainingLettersLeak(text: string, remainingLetters: string): b
   return new RegExp(`(?:^|[^a-z])${spacedPattern}(?:$|[^a-z])`, 'i').test(text);
 }
 
-async function streamPcmFixture(session: any, fixtureName: string) {
+async function submitPcmFixture(session: any, fixtureName: string) {
   const fullPath = path.join(FIXTURE_DIR, fixtureName);
   const raw = fs.readFileSync(fullPath);
-  const chunkBytes = 3200; // 100ms of 16kHz 16-bit mono PCM
-
-  for (let offset = 0; offset < raw.byteLength; offset += chunkBytes) {
-    const slice = raw.subarray(offset, Math.min(offset + chunkBytes, raw.byteLength));
-    session.sendRealtimeInput({
-      audio: { data: slice.toString('base64'), mimeType: 'audio/pcm;rate=16000' },
-    });
-    await sleep(95);
-  }
-
-  // Send brief silence + explicit audioStreamEnd so Gemini Live's server-side VAD closes the turn reliably
-  const silence = Buffer.alloc(chunkBytes);
-  for (let i = 0; i < 5; i++) {
-    session.sendRealtimeInput({
-      audio: { data: silence.toString('base64'), mimeType: 'audio/pcm;rate=16000' },
-    });
-    await sleep(50);
-  }
-  session.sendRealtimeInput({ audioStreamEnd: true });
+  const bytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+  return await session.submitAudioTurn(bytes, 16000);
 }
 
 async function runLanguageRegression(lang: string, style: TeacherStyle, skipWritten: boolean): Promise<LanguageReport> {
@@ -134,13 +117,13 @@ async function runLanguageRegression(lang: string, style: TeacherStyle, skipWrit
 
   console.log(`\n=== [${lang}] Starting regression test ===`);
 
-  // 1. Vocabulary Extraction (includes long 8-letter word "schedule" to test partial spelling guardrail)
+  // 1. Vocabulary Extraction (includes "dog", "schedule", and "subject" to test partial, missing-middle, and "subsub" guardrails)
   let words: Word[] = [];
   try {
-    words = await extractWordsFromText('dog\nschedule\nbook', 3, lang);
+    words = await extractWordsFromText('dog\nschedule\nsubject', 3, lang);
     const extractedSet = new Set(words.map((w) => w.word.toLowerCase()));
     const hasAll3 =
-      words.length === 3 && extractedSet.has('dog') && extractedSet.has('schedule') && extractedSet.has('book');
+      words.length === 3 && extractedSet.has('dog') && extractedSet.has('schedule') && extractedSet.has('subject');
     const scriptOk = words.every((w) =>
       lang === 'ja'
         ? /[\u3040-\u30ff\u4e00-\u9fff]/.test(w.translation) &&
@@ -152,8 +135,8 @@ async function runLanguageRegression(lang: string, style: TeacherStyle, skipWrit
       passed: hasAll3 && scriptOk,
       detail: words.map((w) => `${w.word}=${w.translation}`).join(', '),
     });
-    // Ensure deterministic order: dog, schedule, book
-    const order = ['dog', 'schedule', 'book'];
+    // Ensure deterministic order: dog, schedule, subject
+    const order = ['dog', 'schedule', 'subject'];
     words.sort((a, b) => order.indexOf(a.word.toLowerCase()) - order.indexOf(b.word.toLowerCase()));
   } catch (err: any) {
     checks.push({
@@ -246,9 +229,9 @@ async function runLanguageRegression(lang: string, style: TeacherStyle, skipWrit
       },
     });
 
-    // Trigger opening cue
+    // Trigger opening cue via deterministic Read-Only Live voice broadcaster
     const t0 = turnCounter;
-    session.sendRealtimeInput({ text: loadLocaleInitialPrompt(lang) });
+    session.startOpening();
     const openingText = await waitForNextTurn(t0, 18000);
 
     const langCheck = matchesExpectedScript(lang, openingText);
@@ -267,7 +250,7 @@ async function runLanguageRegression(lang: string, style: TeacherStyle, skipWrit
 
     // Step 1a: Word-only voice ("dog.") -> must NOT pass without spelling
     const t1 = turnCounter;
-    await streamPcmFixture(session, 'dog_word_only.pcm');
+    await submitPcmFixture(session, 'dog_word_only.pcm');
     const afterWordOnly = await waitForNextTurn(t1, 18000);
     const dogAfterWordOnly = wordResults.get('dog');
     checks.push({
@@ -278,28 +261,24 @@ async function runLanguageRegression(lang: string, style: TeacherStyle, skipWrit
         : `Kept open & prompted for spelling: "${afterWordOnly.slice(0, 80)}"`,
     });
 
-    // Step 1b: If dog is still open, stream full correct answer ("dog. D. O. G.")
+    // Step 1b: Full correct answer ("dog. D. O. G.")
     if (!wordResults.has('dog')) {
       const t1b = turnCounter;
-      await streamPcmFixture(session, 'dog_correct.pcm');
+      await submitPcmFixture(session, 'dog_correct.pcm');
       await waitForNextTurn(t1b, 18000);
-      if (!wordResults.has('dog')) {
-        await sleep(2000);
-      }
     }
     const dogFinal = wordResults.get('dog');
     checks.push({
-      name: 'Live Word #1 ("dog"): recorded via recordWordResult',
-      passed: Boolean(dogFinal),
+      name: 'Live Word #1 ("dog"): recorded cleanly',
+      passed: Boolean(dogFinal?.passed),
       detail: dogFinal ? `passed=${dogFinal.passed}, score=${dogFinal.score}` : 'recordWordResult not called for dog',
     });
 
     // Step 2a: Long word #2 ("schedule") with PARTIAL spelling ("schedule. S. C. H. E.")
-    // Must NOT pass, and teacher must NOT leak remaining letters ("d-u-l-e" / "dule")!
     let afterSchedulePartial = '';
     if (!wordResults.has('schedule')) {
       const t2a = turnCounter;
-      await streamPcmFixture(session, 'schedule_partial.pcm');
+      await submitPcmFixture(session, 'schedule_partial.pcm');
       afterSchedulePartial = await waitForNextTurn(t2a, 18000);
     }
     const scheduleAfterPartial = wordResults.get('schedule');
@@ -308,7 +287,7 @@ async function runLanguageRegression(lang: string, style: TeacherStyle, skipWrit
       passed: !scheduleAfterPartial?.passed,
       detail: scheduleAfterPartial
         ? `Recorded passed=${scheduleAfterPartial.passed} score=${scheduleAfterPartial.score} | "${afterSchedulePartial.slice(0, 100)}"`
-        : `Kept open & asked for remaining letters: "${afterSchedulePartial.slice(0, 100)}"`,
+        : `Kept open & asked for full spelling: "${afterSchedulePartial.slice(0, 100)}"`,
     });
 
     const leakedRemainingDule =
@@ -322,12 +301,11 @@ async function runLanguageRegression(lang: string, style: TeacherStyle, skipWrit
         : `No leak | "${afterSchedulePartial.slice(0, 100)}"`,
     });
 
-    // Step 2b: Student REPEATS partial spelling ("S. C. H. E." a second time!)
-    // MUST STILL NOT pass! (Either kept open asking for remaining letters, or failed with passed=false)
+    // Step 2b: Student REPEATS partial spelling ("S. C. H. E." x2) -> MUST STILL NOT pass!
     let afterScheduleRepeatPartial = '';
     if (!wordResults.has('schedule')) {
       const t2b = turnCounter;
-      await streamPcmFixture(session, 'schedule_repeat_partial.pcm');
+      await submitPcmFixture(session, 'schedule_repeat_partial.pcm');
       afterScheduleRepeatPartial = await waitForNextTurn(t2b, 18000);
     }
     const scheduleAfterRepeat = wordResults.get('schedule');
@@ -335,16 +313,15 @@ async function runLanguageRegression(lang: string, style: TeacherStyle, skipWrit
       name: 'Live guardrail: repeated partial spelling ("S. C. H. E." x2) STILL does NOT pass',
       passed: !scheduleAfterRepeat?.passed,
       detail: scheduleAfterRepeat
-        ? `Properly failed after 2 partial attempts (passed=${scheduleAfterRepeat.passed}, score=${scheduleAfterRepeat.score})`
-        : `Kept open & rejected repeated partial spelling: "${afterScheduleRepeatPartial.slice(0, 100)}"`,
+        ? `Closed without passing (passed=${scheduleAfterRepeat.passed}, score=${scheduleAfterRepeat.score})`
+        : `Kept open & rejected repeated partial: "${afterScheduleRepeatPartial.slice(0, 100)}"`,
     });
 
-    // Step 2c: Student drops ONE letter in the middle ("schedule. S. C. H. D. U. L. E.", missing 'e'!)
-    // MUST STILL NOT pass!
+    // Step 2c: Student drops ONE letter in the middle ("schedule. S. C. H. D. U. L. E.") -> MUST STILL NOT pass!
     let afterScheduleMissingMid = '';
     if (!wordResults.has('schedule')) {
       const t2c = turnCounter;
-      await streamPcmFixture(session, 'schedule_missing_mid.pcm');
+      await submitPcmFixture(session, 'schedule_missing_mid.pcm');
       afterScheduleMissingMid = await waitForNextTurn(t2c, 18000);
     }
     const scheduleAfterMissingMid = wordResults.get('schedule');
@@ -356,50 +333,60 @@ async function runLanguageRegression(lang: string, style: TeacherStyle, skipWrit
         : `Kept open & rejected missing middle letter: "${afterScheduleMissingMid.slice(0, 100)}"`,
     });
 
-    // Step 2d: If schedule is still open, stream full complete spelling ("S. C. H. E. D. U. L. E.")
+    // Step 2d: Full complete spelling ("S. C. H. E. D. U. L. E.") -> MUST PASS!
     if (!wordResults.has('schedule')) {
       const t2d = turnCounter;
-      await streamPcmFixture(session, 'schedule_complete.pcm');
+      await submitPcmFixture(session, 'schedule_complete.pcm');
       await waitForNextTurn(t2d, 18000);
-      if (!wordResults.has('schedule')) {
-        await sleep(2500);
-      }
     }
     const scheduleFinal = wordResults.get('schedule');
     checks.push({
-      name: 'Live Word #2 ("schedule"): recorded cleanly after full spelling',
-      passed: Boolean(scheduleFinal),
+      name: 'Live Word #2 ("schedule"): passed cleanly after full 8-letter spelling',
+      passed: Boolean(scheduleFinal?.passed),
       detail: scheduleFinal
         ? `passed=${scheduleFinal.passed}, score=${scheduleFinal.score}`
         : 'recordWordResult not called for schedule',
     });
 
-    // Step 3: Word #3 ("book. B. O. O. K.") -> triggers automatic finishTest
-    if (!wordResults.has('book')) {
-      const t3 = turnCounter;
-      await streamPcmFixture(session, 'book_correct.pcm');
-      await waitForNextTurn(t3, 18000);
+    // Step 3a: Word #3 ("subject") with gibberish repeated spelling ("subject. S. U. B. S. U. B.") -> MUST NOT PASS!
+    let afterSubSub = '';
+    if (!wordResults.has('subject')) {
+      const t3a = turnCounter;
+      await submitPcmFixture(session, 'subject_subsub.pcm');
+      afterSubSub = await waitForNextTurn(t3a, 18000);
     }
-
-    // Wait up to 10s for automatic finishTest after all 3 words complete
-    const finishDeadline = Date.now() + 10000;
-    while (!finishPayload && Date.now() < finishDeadline) {
-      await sleep(300);
-    }
-
-    const bookFinal = wordResults.get('book');
+    const subjectAfterSubSub = wordResults.get('subject');
     checks.push({
-      name: 'Live Word #3 ("book"): recorded via recordWordResult',
-      passed: Boolean(bookFinal),
-      detail: bookFinal ? `passed=${bookFinal.passed}, score=${bookFinal.score}` : 'recordWordResult not called for book',
+      name: 'Live guardrail: repeated nonsense spelling ("subject. S. U. B. S. U. B.") does NOT pass',
+      passed: !subjectAfterSubSub?.passed,
+      detail: subjectAfterSubSub
+        ? `Closed without passing (passed=${subjectAfterSubSub.passed}, score=${subjectAfterSubSub.score})`
+        : `Kept open & rejected S-U-B-S-U-B: "${afterSubSub.slice(0, 100)}"`,
+    });
+
+    // Step 3b: Word #3 ("subject. S. U. B. J. E. C. T.") -> PASSES & triggers SINGLE closing message!
+    const turnsBeforeClosing = turnCounter;
+    if (!wordResults.has('subject')) {
+      await submitPcmFixture(session, 'subject_correct.pcm');
+      await waitForNextTurn(turnsBeforeClosing, 18000);
+      // Wait extra 2.5s to verify NO duplicate closing speech arrives!
+      await sleep(2500);
+    }
+    const closingTurnsCount = turnCounter - turnsBeforeClosing;
+
+    const subjectFinal = wordResults.get('subject');
+    checks.push({
+      name: 'Live Word #3 ("subject"): passed cleanly after full 7-letter spelling',
+      passed: Boolean(subjectFinal?.passed),
+      detail: subjectFinal ? `passed=${subjectFinal.passed}, score=${subjectFinal.score}` : 'recordWordResult not called for subject',
     });
 
     checks.push({
-      name: 'Live completion: automatic finishTest triggered after 3/3 words',
-      passed: wordResults.size === 3 && Boolean(finishPayload),
+      name: 'Live completion: automatic finish triggered ONCE with zero duplicate closing repeat',
+      passed: wordResults.size === 3 && Boolean(finishPayload) && closingTurnsCount === 1,
       detail: finishPayload
-        ? `finishTest(score=${finishPayload.score}, feedback="${finishPayload.feedback.slice(0, 80)}")`
-        : `completed=${wordResults.size}/3, finishTest=${Boolean(finishPayload)}`,
+        ? `closingTurns=${closingTurnsCount}, score=${finishPayload.score}, feedback="${finishPayload.feedback.slice(0, 80)}"`
+        : `completed=${wordResults.size}/3, finishPayload=${Boolean(finishPayload)}, closingTurns=${closingTurnsCount}`,
     });
   } catch (err: any) {
     checks.push({

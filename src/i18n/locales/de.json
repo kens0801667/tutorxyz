@@ -170,7 +170,11 @@
     "prompt_title": "Sag „{{meaning}}“ auf Englisch und buchstabiere es",
     "letters_count": "{{count}} Buchstaben",
     "finished_encouragement": "Deine Aussprache klingt toll! Schließe jetzt das kurze Schreibquiz für deinen Bericht ab.",
-    "word_needs_practice": "Üben"
+    "word_needs_practice": "Üben",
+    "analyzing_speech": "Aussprache und Buchstabieren werden geprüft...",
+    "recording_speech": "Aufnahme läuft… kurz pausieren oder unten klicken",
+    "done_speaking_btn": "Fertig gesprochen",
+    "heard_prefix": "Gehört:"
   },
   "written": {
     "title": "Schriftlicher Test",

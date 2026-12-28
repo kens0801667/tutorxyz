@@ -170,7 +170,11 @@
     "prompt_title": "Dis en anglais et épelle « {{meaning}} »",
     "letters_count": "{{count}} lettres",
     "finished_encouragement": "Ta prononciation progresse vite ! Termine le quiz écrit pour découvrir ton bilan.",
-    "word_needs_practice": "À revoir"
+    "word_needs_practice": "À revoir",
+    "analyzing_speech": "Analyse de ta prononciation et de ton épellation...",
+    "recording_speech": "Enregistrement… marque une pause ou clique ci-dessous",
+    "done_speaking_btn": "J'ai fini de parler",
+    "heard_prefix": "Entendu :"
   },
   "written": {
     "title": "Test Écrit",

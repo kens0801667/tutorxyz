@@ -170,7 +170,11 @@
     "prompt_title": "請說出「{{meaning}}」的英文並逐字拼出",
     "letters_count": "{{count}} 個字母",
     "finished_encouragement": "你的發音越來越自然了！接下來只要完成筆試小測驗，就能解鎖今天的學習報告囉！",
-    "word_needs_practice": "可再加強"
+    "word_needs_practice": "可再加強",
+    "analyzing_speech": "正在辨識你的發音與拼字...",
+    "recording_speech": "收音中，講完停頓一下或點下方送出...",
+    "done_speaking_btn": "說完了，送出檢查",
+    "heard_prefix": "剛才聽到："
   },
   "written": {
     "title": "筆試測驗",

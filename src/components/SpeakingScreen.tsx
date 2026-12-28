@@ -21,6 +21,7 @@ import {
   startLiveSpeakingSession,
   LiveWordResult,
   LiveSpeakingSessionHandle,
+  BlindGraderOutcome,
   classifyGeminiError,
   ClassifiedGeminiError,
 } from '../services/gemini';
@@ -45,6 +46,14 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
   const [connectionError, setConnectionError] = useState<ClassifiedGeminiError | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isGrading, setIsGrading] = useState(false);
+  const [isRecordingVoice, setIsRecordingVoice] = useState(false);
+  const [lastHeardInfo, setLastHeardInfo] = useState<{
+    word: string;
+    letters: string;
+    verdict: string;
+  } | null>(null);
+  const [turnError, setTurnError] = useState<ClassifiedGeminiError | null>(null);
   const [testFinished, setTestFinished] = useState(false);
   const [allWordsDone, setAllWordsDone] = useState(false);
   const [finalFeedback, setFinalFeedback] = useState('');
@@ -74,6 +83,18 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
   const mutePhysicalMicRef = useRef<boolean>(false);
   const teacherTurnBufRef = useRef<string>('');
   const studentTurnBufRef = useRef<string>('');
+
+  // Local VAD & echo-safe mic gate refs (100ms PCM16 frames @ 16kHz)
+  const isSpeakingRef = useRef<boolean>(false);
+  const isGradingRef = useRef<boolean>(false);
+  const waitingForTeacherAudioRef = useRef<boolean>(true);
+  const micUnlockAtRef = useRef<number>(0);
+  const preRollChunksRef = useRef<Uint8Array[]>([]);
+  const recordedChunksRef = useRef<Uint8Array[]>([]);
+  const isRecordingVoiceRef = useRef<boolean>(false);
+  const speechOnsetFramesRef = useRef<number>(0);
+  const silenceFramesRef = useRef<number>(0);
+  const ambientRmsRef = useRef<number>(0.01);
 
   useEffect(() => {
     mutePhysicalMicRef.current = mutePhysicalMicInDev;
@@ -160,6 +181,17 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
     }, 600);
   }, []);
 
+  const resetLocalRecordingBuffers = useCallback(() => {
+    preRollChunksRef.current = [];
+    recordedChunksRef.current = [];
+    isRecordingVoiceRef.current = false;
+    speechOnsetFramesRef.current = 0;
+    silenceFramesRef.current = 0;
+    setIsRecordingVoice(false);
+  }, []);
+
+  const submitCapturedAudioRef = useRef<() => void>(() => {});
+
   const finalizeTest = useCallback(
     (score?: number, feedback?: string) => {
       if (isFinishedRef.current) return;
@@ -231,10 +263,60 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
     setAllWordsDone(false);
     setTestFinished(false);
     setConnectionError(null);
+    setTurnError(null);
+    setLastHeardInfo(null);
+    setIsGrading(false);
     setIsConnecting(true);
     setDevLogs([]);
     teacherTurnBufRef.current = '';
     studentTurnBufRef.current = '';
+    isSpeakingRef.current = false;
+    isGradingRef.current = false;
+    waitingForTeacherAudioRef.current = true;
+    micUnlockAtRef.current = 0;
+    resetLocalRecordingBuffers();
+
+    const mergeChunks = (chunks: Uint8Array[]): Uint8Array => {
+      const totalBytes = chunks.reduce((acc, c) => acc + c.byteLength, 0);
+      const merged = new Uint8Array(totalBytes);
+      let offset = 0;
+      for (const chunk of chunks) {
+        merged.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      return merged;
+    };
+
+    const flushAndSubmitRecording = async () => {
+      const activeSession = sessionRef.current;
+      if (
+        !activeSession ||
+        !isActive ||
+        isFinishedRef.current ||
+        allWordsDoneRef.current ||
+        isGradingRef.current
+      ) {
+        resetLocalRecordingBuffers();
+        return;
+      }
+      const chunks = recordedChunksRef.current;
+      resetLocalRecordingBuffers();
+      if (chunks.length < 3) return; // < 300ms noise blip
+
+      const merged = mergeChunks(chunks);
+      setTurnError(null);
+      try {
+        await activeSession.submitAudioTurn(merged, 16000);
+      } catch (err) {
+        if (!isActive || isFinishedRef.current) return;
+        console.error('Failed to grade student audio turn:', err);
+        setTurnError(classifyGeminiError(err));
+        waitingForTeacherAudioRef.current = false;
+      }
+    };
+    submitCapturedAudioRef.current = () => {
+      void flushAndSubmitRecording();
+    };
 
     const interruptAudioPlayback = () => {
       sourceNodesRef.current.forEach((source) => {
@@ -248,6 +330,7 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
       if (audioContextRef.current) {
         nextPlayTimeRef.current = audioContextRef.current.currentTime;
       }
+      isSpeakingRef.current = false;
       setIsSpeaking(false);
     };
 
@@ -258,7 +341,12 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
         audioCtx.resume().catch(() => {});
       }
 
+      isSpeakingRef.current = true;
       setIsSpeaking(true);
+      // Immediately clear any partial mic capture when teacher starts speaking
+      if (isRecordingVoiceRef.current || recordedChunksRef.current.length > 0) {
+        resetLocalRecordingBuffers();
+      }
 
       const binaryString = window.atob(base64Audio);
       const len = binaryString.length;
@@ -295,7 +383,10 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
       source.onended = () => {
         sourceNodesRef.current = sourceNodesRef.current.filter((n) => n !== source);
         if (sourceNodesRef.current.length === 0) {
+          isSpeakingRef.current = false;
           setIsSpeaking(false);
+          // 350ms post-playback acoustic decay tail prevents room echo from triggering VAD
+          micUnlockAtRef.current = Date.now() + 350;
           if (isFinishedRef.current && closingTurnCompleteRef.current) {
             closeSessionGracefullyAfterAudio();
           }
@@ -435,6 +526,28 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
             if (!isActive) return;
             interruptAudioPlayback();
           },
+          onGradingStateChange: (grading) => {
+            if (!isActive) return;
+            isGradingRef.current = grading;
+            setIsGrading(grading);
+            if (grading) {
+              waitingForTeacherAudioRef.current = true;
+              resetLocalRecordingBuffers();
+            }
+          },
+          onSpeechGraded: (outcome: BlindGraderOutcome) => {
+            if (!isActive) return;
+            waitingForTeacherAudioRef.current = true;
+            if (outcome.advancedWord) {
+              setLastHeardInfo(null);
+            } else if (outcome.heardWord || outcome.heardLetters) {
+              setLastHeardInfo({
+                word: outcome.heardWord || '',
+                letters: outcome.heardLetters || '',
+                verdict: outcome.verdict,
+              });
+            }
+          },
           onWordResult: (result, completedCount, totalCount) => {
             if (!isActive || isFinishedRef.current) return;
             wordResultsRef.current.set(result.word.toLowerCase(), result);
@@ -488,6 +601,10 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
           },
           onTurnComplete: () => {
             if (!isActive) return;
+            waitingForTeacherAudioRef.current = false;
+            if (sourceNodesRef.current.length === 0) {
+              micUnlockAtRef.current = Date.now() + 350;
+            }
             if (isFinishedRef.current) {
               closingTurnCompleteRef.current = true;
               if (sourceNodesRef.current.length === 0) {
@@ -537,25 +654,75 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
         workletNode.port.onmessage = (e) => {
           if (!isActive || isFinishedRef.current) return;
           const payload = e.data as { pcm: ArrayBuffer; rms: number };
-          const nextLevel = Math.min(100, Math.round(Math.sqrt(payload.rms || 0) * 180));
+          const rms = payload.rms || 0;
+
+          // Strictly mute/gate mic while Teacher is speaking, grading, or during post-playback echo decay!
+          const micGated =
+            isSpeakingRef.current ||
+            isGradingRef.current ||
+            waitingForTeacherAudioRef.current ||
+            allWordsDoneRef.current ||
+            isSimulatingAudioRef.current ||
+            mutePhysicalMicRef.current ||
+            Date.now() < micUnlockAtRef.current;
+
+          if (micGated) {
+            setMicLevel(0);
+            if (isRecordingVoiceRef.current) {
+              resetLocalRecordingBuffers();
+            }
+            return;
+          }
+
+          const nextLevel = Math.min(100, Math.round(Math.sqrt(rms) * 180));
           setMicLevel(nextLevel);
 
-          if (isSimulatingAudioRef.current || mutePhysicalMicRef.current) return;
-          const activeSession = sessionRef.current;
-          if (!activeSession) return;
+          const chunk = new Uint8Array(payload.pcm);
+          const startThreshold = Math.max(0.022, ambientRmsRef.current * 2.4);
+          const stopThreshold = Math.max(0.015, ambientRmsRef.current * 1.6);
 
-          const bytes = new Uint8Array(payload.pcm);
-          let binary = '';
-          for (let i = 0; i < bytes.byteLength; i++) {
-            binary += String.fromCharCode(bytes[i]);
-          }
-          const base64 = window.btoa(binary);
-          try {
-            activeSession.sendRealtimeInput({
-              audio: { data: base64, mimeType: 'audio/pcm;rate=16000' },
-            });
-          } catch {
-            // ignore transient closed-socket send
+          if (!isRecordingVoiceRef.current) {
+            // Track gentle ambient noise floor while idle
+            if (rms < startThreshold) {
+              ambientRmsRef.current = Math.min(
+                0.035,
+                Math.max(0.006, ambientRmsRef.current * 0.92 + rms * 0.08)
+              );
+            }
+
+            // Keep 400ms (4 x 100ms) pre-roll so the first syllable is never clipped
+            preRollChunksRef.current.push(chunk);
+            if (preRollChunksRef.current.length > 4) {
+              preRollChunksRef.current.shift();
+            }
+
+            if (rms >= startThreshold) {
+              speechOnsetFramesRef.current += 1;
+              if (speechOnsetFramesRef.current >= 2) {
+                isRecordingVoiceRef.current = true;
+                silenceFramesRef.current = 0;
+                recordedChunksRef.current = [...preRollChunksRef.current];
+                preRollChunksRef.current = [];
+                setIsRecordingVoice(true);
+              }
+            } else {
+              speechOnsetFramesRef.current = 0;
+            }
+          } else {
+            recordedChunksRef.current.push(chunk);
+            if (rms < stopThreshold) {
+              silenceFramesRef.current += 1;
+            } else {
+              silenceFramesRef.current = 0;
+            }
+
+            // Auto-submit after 1.6s of silence (allows unhurried letter-by-letter spelling) or 15s cap
+            const enoughSpeech = recordedChunksRef.current.length >= 6;
+            const reachedSilenceEnd = enoughSpeech && silenceFramesRef.current >= 16;
+            const reachedMaxTurn = recordedChunksRef.current.length >= 150;
+            if (reachedSilenceEnd || reachedMaxTurn) {
+              void flushAndSubmitRecording();
+            }
           }
         };
 
@@ -578,7 +745,8 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
           teacherStyle,
         });
 
-        session.sendRealtimeInput({ text: t('speaking.initial_prompt') });
+        waitingForTeacherAudioRef.current = true;
+        session.startOpening();
       } catch (error) {
         console.error('Failed to initialize live session:', error);
         if (isActive) {
@@ -619,7 +787,7 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
       }
       interruptAudioPlayback();
     };
-  }, [words, teacherStyle, i18n.language, retryCount, finalizeTest, stopMicAndSession, closeSessionGracefullyAfterAudio, t]);
+  }, [words, teacherStyle, i18n.language, retryCount, finalizeTest, stopMicAndSession, closeSessionGracefullyAfterAudio, resetLocalRecordingBuffers, t]);
 
   const handleFinish = () => {
     const generatedResults: Partial<TestResult>[] = words.map((w) => {
@@ -647,6 +815,9 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
 
     try {
       setIsSendingHelper(true);
+      setTurnError(null);
+      resetLocalRecordingBuffers();
+      waitingForTeacherAudioRef.current = true;
       if (action === 'skip') {
         setHelperNotice(t('speaking.helpers.sent_skip'));
         session.skipCurrentWord(t('speaking.word_needs_practice'));
@@ -732,33 +903,7 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
         throw new Error('Synthesized PCM audio is empty (0 bytes)');
       }
 
-      const chunkBytes = 3200;
-      const sendPcmChunk = (bytes: Uint8Array) => {
-        let binary = '';
-        for (let i = 0; i < bytes.byteLength; i++) {
-          binary += String.fromCharCode(bytes[i]);
-        }
-        session.sendRealtimeInput({
-          audio: { data: window.btoa(binary), mimeType: 'audio/pcm;rate=16000' },
-        });
-      };
-
-      for (let offset = 0; offset < rawBytes.byteLength; offset += chunkBytes) {
-        if (isFinishedRef.current || !sessionRef.current) break;
-        const slice = rawBytes.subarray(offset, Math.min(offset + chunkBytes, rawBytes.byteLength));
-        sendPcmChunk(slice);
-        await new Promise((r) => setTimeout(r, 95));
-      }
-
-      const silenceChunk = new Uint8Array(chunkBytes);
-      for (let i = 0; i < 6; i++) {
-        if (isFinishedRef.current || !sessionRef.current) break;
-        sendPcmChunk(silenceChunk);
-        await new Promise((r) => setTimeout(r, 80));
-      }
-      if (!isFinishedRef.current && sessionRef.current) {
-        session.sendRealtimeInput({ audioStreamEnd: true });
-      }
+      await session.submitAudioTurn(rawBytes, 16000);
     } catch (err) {
       console.error('DEV PCM voice injection failed:', err);
       setHelperNotice(`DEV 語音注入失敗：${String((err as Error)?.message || err)}`);
@@ -954,21 +1099,33 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
         ) : (
           /* Active Live Turn-Taking Stage */
           <div className="card-edtech rounded-3xl p-5 sm:p-8 w-full flex flex-col items-center gap-5 sm:gap-6 text-center">
-            {/* Explicit Dual-State Status Pill */}
+            {/* Explicit Tri-State Status Pill: Teacher Speaking / Analyzing / Student Listening */}
             <div
               className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs sm:text-sm font-bold transition-colors ${
-                isSpeaking
-                  ? 'bg-[#F2EFFF] text-[#3525CD] border border-[#DFD8FF]'
-                  : 'bg-[#BEFFDC] text-[#003825] border border-[#8AEBB8]'
+                isGrading
+                  ? 'bg-[#FFF4EC] text-[#9A3412] border border-[#FFD7B8]'
+                  : isSpeaking
+                    ? 'bg-[#F2EFFF] text-[#3525CD] border border-[#DFD8FF]'
+                    : 'bg-[#BEFFDC] text-[#003825] border border-[#8AEBB8]'
               }`}
             >
-              {isSpeaking ? <Volume2 className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              {isGrading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : isSpeaking ? (
+                <Volume2 className="w-4 h-4" />
+              ) : (
+                <Mic className="w-4 h-4" />
+              )}
               <span>
                 {allWordsDone
                   ? t('speaking.wrapping_up')
-                  : isSpeaking
-                    ? t('speaking.ai_speaking')
-                    : t('speaking.ai_listening')}
+                  : isGrading
+                    ? t('speaking.analyzing_speech')
+                    : isSpeaking
+                      ? t('speaking.ai_speaking')
+                      : isRecordingVoice
+                        ? t('speaking.recording_speech')
+                        : t('speaking.ai_listening')}
               </span>
             </div>
 
@@ -1024,18 +1181,37 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
 
               <h3
                 className={`font-display text-xl sm:text-2xl font-extrabold ${
-                  isSpeaking ? 'text-[#3525CD]' : 'text-[#006E4C]'
+                  isGrading ? 'text-[#B45309]' : isSpeaking ? 'text-[#3525CD]' : 'text-[#006E4C]'
                 }`}
               >
                 {allWordsDone
                   ? t('speaking.wrapping_up')
-                  : isSpeaking
-                    ? t('speaking.teacher_turn')
-                    : t('speaking.your_turn')}
+                  : isGrading
+                    ? t('speaking.analyzing_speech')
+                    : isSpeaking
+                      ? t('speaking.teacher_turn')
+                      : t('speaking.your_turn')}
               </h3>
+
+              {/* Optional manual instant-submit button while actively recording */}
+              {isRecordingVoice && !isSpeaking && !isGrading && !allWordsDone && (
+                <button
+                  type="button"
+                  onClick={() => submitCapturedAudioRef.current()}
+                  className="px-4 py-2 rounded-full bg-[#006E4C] hover:bg-[#00553A] text-white text-xs sm:text-sm font-bold shadow-xs transition-all cursor-pointer"
+                >
+                  {t('speaking.done_speaking_btn')}
+                </button>
+              )}
             </div>
 
-            {/* Scannable In-Stage Prompt Helper Card (replaces dense 3-line pale gray text!) */}
+            {turnError && (
+              <div className="w-full max-w-lg text-left">
+                <ApiErrorBanner error={turnError} onOpenSettings={onOpenSettings} compact />
+              </div>
+            )}
+
+            {/* Scannable In-Stage Prompt Helper Card */}
             {currentUntestedWord && !allWordsDone && (
               <div className="w-full max-w-lg bg-[#F5F2FF] border border-[#E3E0F4] rounded-2xl p-4 sm:p-5 space-y-3">
                 <p className="font-display font-bold text-base sm:text-lg text-[#1B1B24]">
@@ -1049,6 +1225,16 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
                     {t('speaking.letters_count', { count: currentUntestedWord.word.replace(/\s+/g, '').length })}
                   </span>
                 </div>
+                {lastHeardInfo && (lastHeardInfo.word || lastHeardInfo.letters) && (
+                  <div className="inline-flex flex-wrap items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FFF4EC] border border-[#FFD7B8] text-[#9A3412] text-xs font-bold">
+                    <span>{t('speaking.heard_prefix')}</span>
+                    {lastHeardInfo.word && <span className="font-code">{lastHeardInfo.word}</span>}
+                    {lastHeardInfo.word && lastHeardInfo.letters && <span>·</span>}
+                    {lastHeardInfo.letters && (
+                      <span className="font-code tracking-wider">{lastHeardInfo.letters}</span>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 

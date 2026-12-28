@@ -170,7 +170,11 @@
     "prompt_title": "「{{meaning}}」を英語で発音してスペルしよう",
     "letters_count": "{{count}} 文字",
     "finished_encouragement": "とても上手に話せました！次は筆記クイズをクリアして学習レポートを見よう！",
-    "word_needs_practice": "要復習"
+    "word_needs_practice": "要復習",
+    "analyzing_speech": "発音とスペルを判定中...",
+    "recording_speech": "録音中…話し終えたら少し待つか下のボタンを押してね",
+    "done_speaking_btn": "話し終わった・判定する",
+    "heard_prefix": "聞き取った内容："
   },
   "written": {
     "title": "筆記テスト",

@@ -170,7 +170,11 @@
     "prompt_title": "请说出「{{meaning}}」的英文并逐字拼出",
     "letters_count": "{{count}} 个字母",
     "finished_encouragement": "你的发音越来越自然啦！接下来只要完成笔试小测验，就能解锁今天的学习报告！",
-    "word_needs_practice": "可再加强"
+    "word_needs_practice": "可再加强",
+    "analyzing_speech": "正在识别你的发音与拼写...",
+    "recording_speech": "收音中，说完停顿一下或点击下方提交...",
+    "done_speaking_btn": "说完了，提交检查",
+    "heard_prefix": "刚才听到："
   },
   "written": {
     "title": "笔试测验",
