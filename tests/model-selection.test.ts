@@ -3,6 +3,7 @@ import { ThinkingLevel } from "@google/genai";
 import {
   classifyAndRankModels,
   classifyGeminiError,
+  detectUnambiguousPartialSpellingInTranscript,
   getFastThinkingConfig,
   LiveWordStateMachine,
   RawModelInfo,
@@ -212,6 +213,14 @@ if (completeAttempt.kind === "recorded") {
   assert.equal(completeAttempt.result.passed, true);
   assert.deepEqual(completeAttempt.nextWord, { index: 2, word: "library", translation: "圖書館" });
 }
+
+// 6d. ASR merged partial tokens ("schedule sche" / "schedule sc he" / "schedule es see aitch ee") are ALSO caught!
+assert.equal(detectUnambiguousPartialSpellingInTranscript("schedule sche", "schedule"), "sche");
+assert.equal(detectUnambiguousPartialSpellingInTranscript("schedule sc he", "schedule"), "sche");
+assert.equal(detectUnambiguousPartialSpellingInTranscript("schedule. S. C. H. E.", "schedule"), "sche");
+assert.equal(detectUnambiguousPartialSpellingInTranscript("schedule es see aitch ee", "schedule"), "sche");
+assert.equal(detectUnambiguousPartialSpellingInTranscript("schedule s c h e d u l e", "schedule"), null);
+assert.equal(detectUnambiguousPartialSpellingInTranscript("book", "book"), null);
 
 // Test 7: classifyGeminiError distinguishes Google API quota / external limits cleanly
 assert.equal(classifyGeminiError({ status: 429, message: "RESOURCE_EXHAUSTED" }).category, "quota_exceeded");

@@ -87,6 +87,9 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
   const isFinishedRef = useRef<boolean>(false);
   const allWordsDoneRef = useRef<boolean>(false);
   const autoFinishTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closingCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closingSafetyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closingTurnCompleteRef = useRef<boolean>(false);
 
   useEffect(() => {
     if (gainNodeRef.current) {
@@ -132,10 +135,36 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
     return Math.round(sum / recorded.length);
   }, []);
 
+  const closeSessionGracefullyAfterAudio = useCallback(() => {
+    if (!isFinishedRef.current || !sessionRef.current) return;
+    if (sourceNodesRef.current.length > 0) return;
+
+    if (closingCloseTimerRef.current) {
+      clearTimeout(closingCloseTimerRef.current);
+    }
+    // Wait a short tail buffer after the final audio chunk ends so the closing sentence never gets clipped
+    closingCloseTimerRef.current = setTimeout(() => {
+      if (sourceNodesRef.current.length > 0) return;
+      if (closingSafetyTimerRef.current) {
+        clearTimeout(closingSafetyTimerRef.current);
+        closingSafetyTimerRef.current = null;
+      }
+      if (sessionRef.current) {
+        try {
+          sessionRef.current.close();
+        } catch {
+          // ignore
+        }
+        sessionRef.current = null;
+      }
+    }, 600);
+  }, []);
+
   const finalizeTest = useCallback(
     (score?: number, feedback?: string) => {
       if (isFinishedRef.current) return;
       isFinishedRef.current = true;
+      closingTurnCompleteRef.current = false;
 
       if (autoFinishTimerRef.current) {
         clearTimeout(autoFinishTimerRef.current);
@@ -155,9 +184,15 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
       setFinalFeedback(computedFeedback);
       setTestFinished(true);
 
+      // Stop mic capture immediately, but keep the Live WebSocket open until the teacher finishes
+      // streaming and playing the entire closing congratulation!
       stopMicAndSession(false);
 
-      setTimeout(() => {
+      if (closingSafetyTimerRef.current) {
+        clearTimeout(closingSafetyTimerRef.current);
+      }
+      // Generous 15s upper bound so a normal 4-8s closing sentence is NEVER cut off mid-word
+      closingSafetyTimerRef.current = setTimeout(() => {
         if (sessionRef.current) {
           try {
             sessionRef.current.close();
@@ -166,7 +201,7 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
           }
           sessionRef.current = null;
         }
-      }, 3000);
+      }, 15000);
 
       trackSpeakingResult({
         action: 'completed',
@@ -261,6 +296,9 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
         sourceNodesRef.current = sourceNodesRef.current.filter((n) => n !== source);
         if (sourceNodesRef.current.length === 0) {
           setIsSpeaking(false);
+          if (isFinishedRef.current && closingTurnCompleteRef.current) {
+            closeSessionGracefullyAfterAudio();
+          }
         }
       };
     };
@@ -449,7 +487,14 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
             });
           },
           onTurnComplete: () => {
-            if (!isActive || !import.meta.env.DEV) return;
+            if (!isActive) return;
+            if (isFinishedRef.current) {
+              closingTurnCompleteRef.current = true;
+              if (sourceNodesRef.current.length === 0) {
+                closeSessionGracefullyAfterAudio();
+              }
+            }
+            if (!import.meta.env.DEV) return;
             teacherTurnBufRef.current = '';
             studentTurnBufRef.current = '';
           },
@@ -556,6 +601,14 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
         clearTimeout(autoFinishTimerRef.current);
         autoFinishTimerRef.current = null;
       }
+      if (closingCloseTimerRef.current) {
+        clearTimeout(closingCloseTimerRef.current);
+        closingCloseTimerRef.current = null;
+      }
+      if (closingSafetyTimerRef.current) {
+        clearTimeout(closingSafetyTimerRef.current);
+        closingSafetyTimerRef.current = null;
+      }
       if (helperTimerRef.current) {
         clearTimeout(helperTimerRef.current);
         helperTimerRef.current = null;
@@ -566,7 +619,7 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
       }
       interruptAudioPlayback();
     };
-  }, [words, teacherStyle, i18n.language, retryCount, finalizeTest, stopMicAndSession, t]);
+  }, [words, teacherStyle, i18n.language, retryCount, finalizeTest, stopMicAndSession, closeSessionGracefullyAfterAudio, t]);
 
   const handleFinish = () => {
     const generatedResults: Partial<TestResult>[] = words.map((w) => {

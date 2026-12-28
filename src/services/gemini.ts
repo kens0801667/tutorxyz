@@ -1431,14 +1431,58 @@ function normalizeEnglishLetters(raw: string): string {
   return (raw || "").toLowerCase().replace(/[^a-z]/g, "");
 }
 
+const SPOKEN_LETTER_ALIASES: Record<string, string> = {
+  ay: "a",
+  bee: "b",
+  see: "c",
+  sea: "c",
+  dee: "d",
+  ee: "e",
+  ef: "f",
+  eff: "f",
+  gee: "g",
+  aitch: "h",
+  ech: "h",
+  eye: "i",
+  jay: "j",
+  kay: "k",
+  el: "l",
+  ell: "l",
+  em: "m",
+  en: "n",
+  oh: "o",
+  pee: "p",
+  cue: "q",
+  queue: "q",
+  ar: "r",
+  are: "r",
+  es: "s",
+  ess: "s",
+  tee: "t",
+  tea: "t",
+  you: "u",
+  vee: "v",
+  ex: "x",
+  why: "y",
+  zee: "z",
+  zed: "z",
+};
+
+function isSubsequence(needle: string, haystack: string): boolean {
+  let j = 0;
+  for (let i = 0; i < haystack.length && j < needle.length; i++) {
+    if (haystack[i] === needle[j]) j++;
+  }
+  return j === needle.length;
+}
+
 /**
- * Inspects accumulated ASR input transcription for an unambiguous partial letter-by-letter
- * spelling (e.g., student said "schedule. s c h e" for an 8-letter word "schedule").
- * Returns the partial letter sequence ONLY when there are 2+ isolated letters that are
- * strictly shorter than the target by at least 2 letters, avoiding false positives when ASR
- * merges fast spelling into a single word token.
+ * Inspects accumulated ASR input transcription for an unambiguous partial spelling
+ * (e.g., student said "schedule. s c h e" or ASR merged it into "schedule sche" for an 8-letter word).
+ * Handles both separated letters ("s c h e") and ASR-merged chunks ("sche", "sc he", phonetic letter names)
+ * while avoiding false positives when ASR drops/merges all spelling into just the single spoken word.
  */
-function detectUnambiguousPartialSpellingInTranscript(
+export function detectUnambiguousPartialSpellingInTranscript(
   transcript: string,
   targetWord: string
 ): string | null {
@@ -1456,11 +1500,30 @@ function detectUnambiguousPartialSpellingInTranscript(
     .toLowerCase()
     .split(/[^a-z]+/)
     .filter(Boolean);
-  const singleLetters = tokens.filter((tok) => tok.length === 1);
-  if (singleLetters.length < 2) return null;
+  if (tokens.length === 0) return null;
 
-  const spelled = singleLetters.join("");
-  if (spelled.length <= targetLetters.length - 2 && targetLetters.startsWith(spelled)) {
+  const spelledChunks: string[] = [];
+  for (const tok of tokens) {
+    if (tok.length === 1) {
+      spelledChunks.push(tok);
+    } else if (SPOKEN_LETTER_ALIASES[tok]) {
+      spelledChunks.push(SPOKEN_LETTER_ALIASES[tok]);
+    } else if (tok.length < targetLetters.length && isSubsequence(tok, targetLetters)) {
+      // Catches ASR-merged partial letter runs such as "sche", "sc", "he", "sched"
+      spelledChunks.push(tok);
+    }
+  }
+
+  const spelled = spelledChunks.join("");
+  if (spelled.length < 2) return null;
+
+  // Reject if spelled letters are strictly shorter than the target word:
+  // - missing >= 2 letters (e.g. "sche" = 4 of 8)
+  // - OR missing the last letter as an exact prefix (e.g. "schedul" = 7 of 8)
+  if (
+    (spelled.length <= targetLetters.length - 2 && isSubsequence(spelled, targetLetters)) ||
+    (spelled.length === targetLetters.length - 1 && targetLetters.startsWith(spelled))
+  ) {
     return spelled;
   }
   return null;
@@ -1593,13 +1656,13 @@ export class LiveWordStateMachine {
     // Prevent passing when the student only spelled part of the word (e.g. "s-c-h-e" for "schedule")
     if (passed) {
       const targetLetters = normalizeEnglishLetters(activeWord.word);
-      const hasSpelledField = typeof args.spelledLetters === "string";
-      const spelledLetters = normalizeEnglishLetters(args.spelledLetters || "");
+      const spelledLetters = normalizeEnglishLetters(
+        typeof args.spelledLetters === "string" ? args.spelledLetters : ""
+      );
 
-      // Layer 1: Hard check against model-reported spelledLetters
-      const isTooShort = hasSpelledField && spelledLetters.length < targetLetters.length;
+      // Layer 1: Hard check against model-reported spelledLetters (required when passing!)
+      const isTooShort = spelledLetters.length < targetLetters.length;
       const isMismatch =
-        hasSpelledField &&
         spelledLetters !== targetLetters &&
         (isTooShort || this.spellingRejectCount < 2);
 
@@ -1772,18 +1835,19 @@ CRITICAL ARCHITECTURE — JUST-IN-TIME SINGLE WORD (100% UI SYNC):
 - The ONLY way to receive the next word is to call \`recordWordResult\` when the current word is finished. The tool response will immediately hand you the next word's ${langName} cue and secret English spelling while updating the student's screen in sync.
 
 ABSOLUTE RULES — NEVER VIOLATE:
-1. **NEVER SAY THE TARGET ENGLISH WORD ALOUD**:
+1. **NEVER SAY THE TARGET ENGLISH WORD OR ANY MISSING LETTERS ALOUD**:
    - When asking a question, speak ONLY in ${langName} using the ${langName} cue (e.g., "${getLocalizedLiveCueExample(lang, firstWord?.translation || "")}").
-   - You are STRICTLY PROHIBITED from saying or spelling the target English word until AFTER the student has answered correctly OR failed 2 attempts (or skipped).
+   - You are STRICTLY PROHIBITED from saying or spelling the target English word OR ANY remaining/missing letters until AFTER the student has answered completely OR failed 2 full attempts (or skipped).
+   - **CRITICAL ANTI-LEAK RULE FOR PARTIAL SPELLING**: If the student stops halfway while spelling (for example, saying only "S-C-H-E" for an 8-letter word), NEVER say or spell the remaining letters (NEVER give away "D-U-L-E" or any single remaining letter)! Only tell them how many letters they got so far and how many letters remain (e.g., "你拼出前面 4 個字母了，後面還有 4 個字母喔，請繼續拼完！"), and wait for THEM to spell the rest!
    - NEVER ask the student for the ${langName} meaning of an English word. Always test the student's **English pronunciation AND English spelling** from the ${langName} cue!
    - NEVER switch to any other language (such as Chinese) when ${langName} is not Chinese; ALL teacher speech, praise, hints, and feedback MUST be strictly in ${langName}!
 2. **EXACT FLOW FOR THE CURRENT WORD**:
    - Step A: Say the current word's ${langName} cue ONLY and ask the student to pronounce the English word and spell it in English letters.
    - Step B: Wait for the student to speak and evaluate BOTH their English pronunciation AND COMPLETE letter-by-letter English spelling:
-     - **STRICT COMPLETE SPELLING RULE**: The student MUST spell **EVERY SINGLE LETTER** from first to last! If they stop halfway (e.g., spelling only "S-C-H-E" for "schedule"), NEVER pass them — praise the letters they got so far and ask them to finish spelling the remaining letters!
+     - **STRICT COMPLETE SPELLING RULE**: The student MUST spell **EVERY SINGLE LETTER** from first to last! If they stop halfway (e.g., spelling only "S-C-H-E" for "schedule"), NEVER pass them AND NEVER tell them the remaining letters — only say how many letters are left and ask them to continue!
      - If they only pronounce the English word correctly, briefly praise in ${langName} and ask them to spell out ALL the English letters.
      - If they only spell it correctly, briefly praise in ${langName} and ask them to pronounce the English word.
-     - If wrong, give a small hint in ${langName} (such as the first letter or number of letters) without saying the full word. After at most 2 failed attempts, kindly reveal the English word & spelling and finish the word.
+     - If wrong, give a small hint in ${langName} (such as the total letter count or syllable sound) without revealing the remaining letters or full spelling. After at most 2 failed attempts, kindly reveal the English word & spelling and finish the word.
    - Step C: **MANDATORY TOOL CALL ONLY WHEN THE CURRENT WORD IS FINISHED** —
      - **DO NOT** call \`recordWordResult\` if the student only pronounced the word, or only spelled part of the letters, or you are still waiting for them to finish or retry!
      - When calling \`recordWordResult\`, you MUST report the EXACT literal letters you actually heard in \`spelledLetters\` (never auto-complete missing letters — the system verifies every letter and will REJECT incomplete spelling!).
@@ -1897,7 +1961,7 @@ Greet the student briefly in ${langName} (1 short sentence), then IMMEDIATELY as
                       missingCount: outcome.missingCount,
                       currentWordIndex: active.index,
                       currentWordCue: active.translation,
-                      instruction: `REJECTED: The student has NOT spelled ALL ${outcome.expectedLetters.length} letters of "${active.word}" yet (only heard: ${heardDisplay}). Do NOT pass this word and do NOT move to the next word! In ${langName}, warmly acknowledge what they said so far and ask them to finish spelling ALL ${outcome.expectedLetters.length} letters completely (without revealing the remaining letters yet).`,
+                      instruction: `REJECTED: The student has NOT spelled ALL ${outcome.expectedLetters.length} letters yet (only heard ${outcome.heardLetters.length}/${outcome.expectedLetters.length}: ${heardDisplay}, still missing ${outcome.missingCount} letters). Do NOT pass this word and do NOT move to the next word! STRICT ANTI-LEAK: NEVER say, pronounce, or spell ANY of the remaining ${outcome.missingCount} letters! In ${langName}, briefly tell them they spelled ${outcome.heardLetters.length} letters so far and there are ${outcome.missingCount} letters left, and ask them to spell the remaining letters themselves.`,
                     },
                   });
                   continue;

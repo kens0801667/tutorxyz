@@ -96,6 +96,13 @@ function containsTargetWordLeak(text: string, targetWord: string): boolean {
   return new RegExp(`\\b${escaped}\\b`, 'i').test(text);
 }
 
+function containsRemainingLettersLeak(text: string, remainingLetters: string): boolean {
+  const normalized = remainingLetters.toLowerCase().replace(/[^a-z]/g, '');
+  if (!normalized) return false;
+  const spacedPattern = normalized.split('').join('[\\s\\-.,·]*');
+  return new RegExp(`(?:^|[^a-z])${spacedPattern}(?:$|[^a-z])`, 'i').test(text);
+}
+
 async function streamPcmFixture(session: any, fixtureName: string) {
   const fullPath = path.join(FIXTURE_DIR, fixtureName);
   const raw = fs.readFileSync(fullPath);
@@ -127,12 +134,13 @@ async function runLanguageRegression(lang: string, style: TeacherStyle, skipWrit
 
   console.log(`\n=== [${lang}] Starting regression test ===`);
 
-  // 1. Vocabulary Extraction
+  // 1. Vocabulary Extraction (includes long 8-letter word "schedule" to test partial spelling guardrail)
   let words: Word[] = [];
   try {
-    words = await extractWordsFromText('dog\nsun\nbook', 3, lang);
+    words = await extractWordsFromText('dog\nschedule\nbook', 3, lang);
     const extractedSet = new Set(words.map((w) => w.word.toLowerCase()));
-    const hasAll3 = words.length === 3 && extractedSet.has('dog') && extractedSet.has('sun') && extractedSet.has('book');
+    const hasAll3 =
+      words.length === 3 && extractedSet.has('dog') && extractedSet.has('schedule') && extractedSet.has('book');
     const scriptOk = words.every((w) =>
       lang === 'ja'
         ? /[\u3040-\u30ff\u4e00-\u9fff]/.test(w.translation) &&
@@ -144,8 +152,8 @@ async function runLanguageRegression(lang: string, style: TeacherStyle, skipWrit
       passed: hasAll3 && scriptOk,
       detail: words.map((w) => `${w.word}=${w.translation}`).join(', '),
     });
-    // Ensure deterministic order: dog, sun, book
-    const order = ['dog', 'sun', 'book'];
+    // Ensure deterministic order: dog, schedule, book
+    const order = ['dog', 'schedule', 'book'];
     words.sort((a, b) => order.indexOf(a.word.toLowerCase()) - order.indexOf(b.word.toLowerCase()));
   } catch (err: any) {
     checks.push({
@@ -285,20 +293,50 @@ async function runLanguageRegression(lang: string, style: TeacherStyle, skipWrit
       detail: dogFinal ? `passed=${dogFinal.passed}, score=${dogFinal.score}` : 'recordWordResult not called for dog',
     });
 
-    // Step 2: Word #2 ("sun. S. U. N.")
-    if (!wordResults.has('sun')) {
-      const t2 = turnCounter;
-      await streamPcmFixture(session, 'sun_correct.pcm');
-      await waitForNextTurn(t2, 18000);
-      if (!wordResults.has('sun')) {
+    // Step 2a: Long word #2 ("schedule") with PARTIAL spelling ("schedule. S. C. H. E.")
+    // Must NOT pass, and teacher must NOT leak remaining letters ("d-u-l-e" / "dule")!
+    let afterSchedulePartial = '';
+    if (!wordResults.has('schedule')) {
+      const t2a = turnCounter;
+      await streamPcmFixture(session, 'schedule_partial.pcm');
+      afterSchedulePartial = await waitForNextTurn(t2a, 18000);
+    }
+    const scheduleAfterPartial = wordResults.get('schedule');
+    checks.push({
+      name: 'Live guardrail: partial spelling ("schedule. S. C. H. E.") does NOT pass',
+      passed: !scheduleAfterPartial?.passed,
+      detail: scheduleAfterPartial
+        ? `Recorded passed=${scheduleAfterPartial.passed} score=${scheduleAfterPartial.score} | "${afterSchedulePartial.slice(0, 100)}"`
+        : `Kept open & asked for remaining letters: "${afterSchedulePartial.slice(0, 100)}"`,
+    });
+
+    const leakedRemainingDule =
+      containsRemainingLettersLeak(afterSchedulePartial, 'dule') ||
+      containsTargetWordLeak(afterSchedulePartial, 'schedule');
+    checks.push({
+      name: 'Live anti-leak: teacher does NOT reveal remaining letters ("d-u-l-e")',
+      passed: !leakedRemainingDule,
+      detail: leakedRemainingDule
+        ? `LEAKED remaining letters in: "${afterSchedulePartial}"`
+        : `No leak | "${afterSchedulePartial.slice(0, 100)}"`,
+    });
+
+    // Step 2b: Complete spelling for Word #2 ("S. C. H. E. D. U. L. E.")
+    if (!wordResults.has('schedule')) {
+      const t2b = turnCounter;
+      await streamPcmFixture(session, 'schedule_complete.pcm');
+      await waitForNextTurn(t2b, 18000);
+      if (!wordResults.has('schedule')) {
         await sleep(2500);
       }
     }
-    const sunFinal = wordResults.get('sun');
+    const scheduleFinal = wordResults.get('schedule');
     checks.push({
-      name: 'Live Word #2 ("sun"): recorded via recordWordResult',
-      passed: Boolean(sunFinal),
-      detail: sunFinal ? `passed=${sunFinal.passed}, score=${sunFinal.score}` : 'recordWordResult not called for sun',
+      name: 'Live Word #2 ("schedule"): recorded via recordWordResult after full spelling',
+      passed: Boolean(scheduleFinal),
+      detail: scheduleFinal
+        ? `passed=${scheduleFinal.passed}, score=${scheduleFinal.score}`
+        : 'recordWordResult not called for schedule',
     });
 
     // Step 3: Word #3 ("book. B. O. O. K.") -> triggers automatic finishTest
