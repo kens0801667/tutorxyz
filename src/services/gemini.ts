@@ -15,6 +15,7 @@ export const AUTO_MODEL = "auto";
 
 const FALLBACK_STANDARD_MODELS = [
   "gemini-2.5-flash",
+  "gemini-3.1-flash-lite",
   "gemini-3-flash-preview",
   "gemini-2.5-flash-lite",
   "gemini-2.0-flash",
@@ -818,7 +819,11 @@ async function generateStandardContent(
 
   const getFallbackQueue = async (forceRefresh: boolean): Promise<string[]> => {
     const refreshed = await listAvailableModels(undefined, forceRefresh);
-    const candidates = [...refreshed.standard, ...FALLBACK_STANDARD_MODELS];
+    // Prioritize known-fast GA / Flash-Lite models that exist in available list (or fallback list)
+    // so recovery happens in 1-2s instead of chaining into another slow 30s+ model.
+    const availableSet = new Set(refreshed.standard);
+    const preferredFast = FALLBACK_STANDARD_MODELS.filter((m) => availableSet.has(m));
+    const candidates = [...preferredFast, ...refreshed.standard, ...FALLBACK_STANDARD_MODELS];
     const seen = new Set<string>(triedModels);
     const unique: string[] = [];
     for (const candidate of candidates) {
@@ -827,14 +832,7 @@ async function generateStandardContent(
         unique.push(candidate);
       }
     }
-    // Prioritize a rock-solid GA Flash model first when falling back so users recover quickly
-    const stableGaModel = FALLBACK_STANDARD_MODELS[0];
-    const stableIndex = unique.indexOf(stableGaModel);
-    if (stableIndex > 0) {
-      unique.splice(stableIndex, 1);
-      unique.unshift(stableGaModel);
-    }
-    return unique.slice(0, 2);
+    return unique.slice(0, 3);
   };
 
   // In AUTO mode for standard text calls, fail over quickly (10s) if a sluggish model stalls
@@ -1476,18 +1474,51 @@ function isSubsequence(needle: string, haystack: string): boolean {
   return j === needle.length;
 }
 
+function longestCommonSubsequenceLength(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0 || n === 0) return 0;
+  let prev = new Uint16Array(n + 1);
+  let curr = new Uint16Array(n + 1);
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      if (a.charCodeAt(i - 1) === b.charCodeAt(j - 1)) {
+        curr[j] = prev[j - 1] + 1;
+      } else {
+        curr[j] = prev[j] >= curr[j - 1] ? prev[j] : curr[j - 1];
+      }
+    }
+    const tmp = prev;
+    prev = curr;
+    curr = tmp;
+    curr.fill(0);
+  }
+  return prev[n];
+}
+
+export interface PartialSpellingAnalysis {
+  spelled: string;
+  matchedCount: number;
+  expectedCount: number;
+  missingCount: number;
+}
+
 /**
- * Inspects accumulated ASR input transcription for an unambiguous partial spelling
- * (e.g., student said "schedule. s c h e" or ASR merged it into "schedule sche" for an 8-letter word).
- * Handles both separated letters ("s c h e") and ASR-merged chunks ("sche", "sc he", phonetic letter names)
- * while avoiding false positives when ASR drops/merges all spelling into just the single spoken word.
+ * Inspects accumulated ASR input transcription using LCS (Longest Common Subsequence)
+ * letter coverage to catch BOTH:
+ *  - Partial spelling (e.g. "schedule s c h e" -> only 4/8 letters covered)
+ *  - Repeated partial spelling (e.g. "schedule s c h e" + "s c h e" -> "schesche", length 8,
+ *    yet LCS with "schedule" is still only 5/8, missing d-u-l!)
+ *  - Short-word repeated partial spelling (e.g. "dog d o" + "d o" -> "dodo", missing g!)
+ * Allows 1-letter ASR noise on long words (>= 5 letters) when total spelled length >= expected
+ * so genuine full spellings are never falsely rejected.
  */
-export function detectUnambiguousPartialSpellingInTranscript(
+export function analyzeIncompleteSpellingInTranscript(
   transcript: string,
   targetWord: string
-): string | null {
+): PartialSpellingAnalysis | null {
   const targetLetters = normalizeEnglishLetters(targetWord);
-  if (targetLetters.length < 4 || !transcript.trim()) return null;
+  if (targetLetters.length < 3 || !transcript.trim()) return null;
 
   // Strip occurrences of the whole target word (e.g. "schedule") so only spelled letters remain
   const escapedTarget = targetWord
@@ -1517,16 +1548,35 @@ export function detectUnambiguousPartialSpellingInTranscript(
   const spelled = spelledChunks.join("");
   if (spelled.length < 2) return null;
 
-  // Reject if spelled letters are strictly shorter than the target word:
-  // - missing >= 2 letters (e.g. "sche" = 4 of 8)
-  // - OR missing the last letter as an exact prefix (e.g. "schedul" = 7 of 8)
-  if (
-    (spelled.length <= targetLetters.length - 2 && isSubsequence(spelled, targetLetters)) ||
-    (spelled.length === targetLetters.length - 1 && targetLetters.startsWith(spelled))
-  ) {
-    return spelled;
+  const matchedCount = longestCommonSubsequenceLength(spelled, targetLetters);
+  const missingCount = targetLetters.length - matchedCount;
+  if (missingCount <= 0) return null;
+
+  // Reject whenever:
+  // 1) 2+ letters of the target word were NEVER spelled in order (catches "sche", "schesche", etc.)
+  // 2) Short word (3-4 letters) is missing even 1 letter (catches "dodo" missing "g", "boo" missing "k")
+  // 3) Long word missed the final letter(s) with total spelled length strictly shorter than target (e.g. "schedul")
+  const isClearGap = missingCount >= 2;
+  const isShortWordMissing = targetLetters.length <= 4 && missingCount >= 1;
+  const isTruncatedEnding =
+    missingCount === 1 && spelled.length < targetLetters.length && targetLetters.startsWith(spelled);
+
+  if (isClearGap || isShortWordMissing || isTruncatedEnding) {
+    return {
+      spelled,
+      matchedCount,
+      expectedCount: targetLetters.length,
+      missingCount,
+    };
   }
   return null;
+}
+
+export function detectUnambiguousPartialSpellingInTranscript(
+  transcript: string,
+  targetWord: string
+): string | null {
+  return analyzeIncompleteSpellingInTranscript(transcript, targetWord)?.spelled ?? null;
 }
 
 /**
@@ -1653,7 +1703,7 @@ export class LiveWordStateMachine {
     const passed = rawPassed && score >= 70;
 
     // Layer 1 & Layer 2 strict spelling verification when the model tries to mark a word PASSED:
-    // Prevent passing when the student only spelled part of the word (e.g. "s-c-h-e" for "schedule")
+    // Prevent passing when the student only spelled part of the word (e.g. "s-c-h-e" or repeated "s-c-h-e" + "s-c-h-e")
     if (passed) {
       const targetLetters = normalizeEnglishLetters(activeWord.word);
       const spelledLetters = normalizeEnglishLetters(
@@ -1661,42 +1711,46 @@ export class LiveWordStateMachine {
       );
 
       // Layer 1: Hard check against model-reported spelledLetters (required when passing!)
-      const isTooShort = spelledLetters.length < targetLetters.length;
-      const isMismatch =
-        spelledLetters !== targetLetters &&
-        (isTooShort || this.spellingRejectCount < 2);
+      const lcsModel = longestCommonSubsequenceLength(spelledLetters, targetLetters);
+      const modelMissingCount = targetLetters.length - lcsModel;
+      const isModelIncomplete =
+        spelledLetters.length < targetLetters.length ||
+        modelMissingCount >= 2 ||
+        (spelledLetters !== targetLetters && this.spellingRejectCount < 2);
 
-      if (isMismatch) {
+      if (isModelIncomplete) {
         this.spellingRejectCount += 1;
         return {
           kind: "rejected_incomplete_spelling",
           heardLetters: spelledLetters,
           expectedLetters: targetLetters,
-          missingCount: Math.max(0, targetLetters.length - spelledLetters.length),
+          missingCount: Math.max(1, modelMissingCount || targetLetters.length - spelledLetters.length),
           currentWord: currentWordMeta,
           completedCount: this.completedMap.size,
           totalCount: this.words.length,
         };
       }
 
-      // Layer 2: Cross-check accumulated ASR input transcription if it explicitly shows partial spelling
-      if (this.spellingRejectCount < 2) {
-        const partialFromTranscript = detectUnambiguousPartialSpellingInTranscript(
-          this.currentWordTranscript,
-          activeWord.word
-        );
-        if (partialFromTranscript) {
-          this.spellingRejectCount += 1;
-          return {
-            kind: "rejected_incomplete_spelling",
-            heardLetters: partialFromTranscript,
-            expectedLetters: targetLetters,
-            missingCount: Math.max(0, targetLetters.length - partialFromTranscript.length),
-            currentWord: currentWordMeta,
-            completedCount: this.completedMap.size,
-            totalCount: this.words.length,
-          };
-        }
+      // Layer 2: Cross-check accumulated ASR input transcription using LCS coverage.
+      // NEVER bypass when 2+ letters are clearly missing (e.g. repeating "s-c-h-e" twice still misses d-u-l!).
+      const transcriptAnalysis = analyzeIncompleteSpellingInTranscript(
+        this.currentWordTranscript,
+        activeWord.word
+      );
+      if (
+        transcriptAnalysis &&
+        (transcriptAnalysis.missingCount >= 2 || this.spellingRejectCount < 2)
+      ) {
+        this.spellingRejectCount += 1;
+        return {
+          kind: "rejected_incomplete_spelling",
+          heardLetters: transcriptAnalysis.spelled,
+          expectedLetters: targetLetters,
+          missingCount: transcriptAnalysis.missingCount,
+          currentWord: currentWordMeta,
+          completedCount: this.completedMap.size,
+          totalCount: this.words.length,
+        };
       }
     }
 
@@ -1844,7 +1898,7 @@ ABSOLUTE RULES — NEVER VIOLATE:
 2. **EXACT FLOW FOR THE CURRENT WORD**:
    - Step A: Say the current word's ${langName} cue ONLY and ask the student to pronounce the English word and spell it in English letters.
    - Step B: Wait for the student to speak and evaluate BOTH their English pronunciation AND COMPLETE letter-by-letter English spelling:
-     - **STRICT COMPLETE SPELLING RULE**: The student MUST spell **EVERY SINGLE LETTER** from first to last! If they stop halfway (e.g., spelling only "S-C-H-E" for "schedule"), NEVER pass them AND NEVER tell them the remaining letters — only say how many letters are left and ask them to continue!
+     - **STRICT COMPLETE SPELLING RULE**: The student MUST spell **EVERY SINGLE LETTER** from first to last in exact order! If they stop halfway (e.g., spelling only "S-C-H-E" for "schedule"), OR if they repeat the same first letters again ("S-C-H-E" a second time instead of spelling the remaining letters), NEVER pass them AND NEVER tell them the remaining letters! Tell them they repeated the same letters / still missed the remaining letters and ask them to spell the remaining letters (or after 2 failed attempts, kindly reveal the spelling and call \`recordWordResult\` with \`passed=false, score=50\`).
      - If they only pronounce the English word correctly, briefly praise in ${langName} and ask them to spell out ALL the English letters.
      - If they only spell it correctly, briefly praise in ${langName} and ask them to pronounce the English word.
      - If wrong, give a small hint in ${langName} (such as the total letter count or syllable sound) without revealing the remaining letters or full spelling. After at most 2 failed attempts, kindly reveal the English word & spelling and finish the word.
@@ -1961,7 +2015,7 @@ Greet the student briefly in ${langName} (1 short sentence), then IMMEDIATELY as
                       missingCount: outcome.missingCount,
                       currentWordIndex: active.index,
                       currentWordCue: active.translation,
-                      instruction: `REJECTED: The student has NOT spelled ALL ${outcome.expectedLetters.length} letters yet (only heard ${outcome.heardLetters.length}/${outcome.expectedLetters.length}: ${heardDisplay}, still missing ${outcome.missingCount} letters). Do NOT pass this word and do NOT move to the next word! STRICT ANTI-LEAK: NEVER say, pronounce, or spell ANY of the remaining ${outcome.missingCount} letters! In ${langName}, briefly tell them they spelled ${outcome.heardLetters.length} letters so far and there are ${outcome.missingCount} letters left, and ask them to spell the remaining letters themselves.`,
+                      instruction: `REJECTED: The student has STILL NOT spelled ALL ${outcome.expectedLetters.length} letters in order (heard: ${heardDisplay}, still missing ${outcome.missingCount} letters — repeating the first letters does NOT count!). Do NOT pass this word with passed=true! If the student has already failed 2 attempts, kindly reveal the full spelling and call recordWordResult with passed=false and score=50. Otherwise, STRICT ANTI-LEAK: NEVER say, pronounce, or spell ANY of the remaining ${outcome.missingCount} letters! In ${langName}, gently tell them ${outcome.missingCount} letters are still missing and ask them to spell the remaining letters themselves.`,
                     },
                   });
                   continue;

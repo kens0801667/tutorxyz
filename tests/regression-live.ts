@@ -321,18 +321,35 @@ async function runLanguageRegression(lang: string, style: TeacherStyle, skipWrit
         : `No leak | "${afterSchedulePartial.slice(0, 100)}"`,
     });
 
-    // Step 2b: Complete spelling for Word #2 ("S. C. H. E. D. U. L. E.")
+    // Step 2b: Student REPEATS partial spelling ("S. C. H. E." a second time!)
+    // MUST STILL NOT pass! (Either kept open asking for remaining letters, or failed with passed=false)
+    let afterScheduleRepeatPartial = '';
     if (!wordResults.has('schedule')) {
       const t2b = turnCounter;
+      await streamPcmFixture(session, 'schedule_repeat_partial.pcm');
+      afterScheduleRepeatPartial = await waitForNextTurn(t2b, 18000);
+    }
+    const scheduleAfterRepeat = wordResults.get('schedule');
+    checks.push({
+      name: 'Live guardrail: repeated partial spelling ("S. C. H. E." x2) STILL does NOT pass',
+      passed: !scheduleAfterRepeat?.passed,
+      detail: scheduleAfterRepeat
+        ? `Properly failed after 2 partial attempts (passed=${scheduleAfterRepeat.passed}, score=${scheduleAfterRepeat.score})`
+        : `Kept open & rejected repeated partial spelling: "${afterScheduleRepeatPartial.slice(0, 100)}"`,
+    });
+
+    // Step 2c: If schedule is still open, stream full complete spelling ("S. C. H. E. D. U. L. E.")
+    if (!wordResults.has('schedule')) {
+      const t2c = turnCounter;
       await streamPcmFixture(session, 'schedule_complete.pcm');
-      await waitForNextTurn(t2b, 18000);
+      await waitForNextTurn(t2c, 18000);
       if (!wordResults.has('schedule')) {
         await sleep(2500);
       }
     }
     const scheduleFinal = wordResults.get('schedule');
     checks.push({
-      name: 'Live Word #2 ("schedule"): recorded via recordWordResult after full spelling',
+      name: 'Live Word #2 ("schedule"): recorded via recordWordResult (after complete spelling or 2-strike fail)',
       passed: Boolean(scheduleFinal),
       detail: scheduleFinal
         ? `passed=${scheduleFinal.passed}, score=${scheduleFinal.score}`

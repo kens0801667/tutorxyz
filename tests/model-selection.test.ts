@@ -222,6 +222,47 @@ assert.equal(detectUnambiguousPartialSpellingInTranscript("schedule es see aitch
 assert.equal(detectUnambiguousPartialSpellingInTranscript("schedule s c h e d u l e", "schedule"), null);
 assert.equal(detectUnambiguousPartialSpellingInTranscript("book", "book"), null);
 
+// 6e. REPEATED partial spelling ("s-c-h-e" then "s-c-h-e" again = "schesche") MUST STILL BE REJECTED!
+assert.equal(detectUnambiguousPartialSpellingInTranscript("schedule s c h e s c h e", "schedule"), "schesche");
+assert.equal(detectUnambiguousPartialSpellingInTranscript("dog d o d o", "dog"), "dodo");
+assert.equal(detectUnambiguousPartialSpellingInTranscript("schedule s c h e t u l e", "schedule"), null); // 1-letter ASR slip allowed
+
+const smRepeat = new LiveWordStateMachine([
+  { word: "schedule", translation: "時間表" },
+  { word: "book", translation: "書本" },
+]);
+smRepeat.appendInputTranscript("schedule s c h e");
+assert.equal(
+  smRepeat.recordFromTool({ word: "schedule", spelledLetters: "S-C-H-E-D-U-L-E", passed: true, score: 100 }).kind,
+  "rejected_incomplete_spelling"
+);
+// Student repeats s-c-h-e a 2nd AND 3rd time -> MUST NEVER PASS even after 2+ rejections!
+smRepeat.appendInputTranscript("s c h e");
+assert.equal(
+  smRepeat.recordFromTool({ word: "schedule", spelledLetters: "S-C-H-E-D-U-L-E", passed: true, score: 100 }).kind,
+  "rejected_incomplete_spelling"
+);
+smRepeat.appendInputTranscript("s c h e");
+assert.equal(
+  smRepeat.recordFromTool({ word: "schedule", spelledLetters: "S-C-H-E-S-C-H-E", passed: true, score: 100 }).kind,
+  "rejected_incomplete_spelling"
+);
+assert.deepEqual(smRepeat.getCurrentWord(), { index: 1, word: "schedule", translation: "時間表" });
+
+// Teacher can still properly close the word with passed=false after failed attempts, OR pass once d-u-l-e is spoken!
+smRepeat.appendInputTranscript("d u l e");
+const nowComplete = smRepeat.recordFromTool({
+  word: "schedule",
+  spelledLetters: "S-C-H-E-D-U-L-E",
+  passed: true,
+  score: 90,
+});
+assert.equal(nowComplete.kind, "recorded");
+if (nowComplete.kind === "recorded") {
+  assert.equal(nowComplete.result.passed, true);
+  assert.deepEqual(nowComplete.nextWord, { index: 2, word: "book", translation: "書本" });
+}
+
 // Test 7: classifyGeminiError distinguishes Google API quota / external limits cleanly
 assert.equal(classifyGeminiError({ status: 429, message: "RESOURCE_EXHAUSTED" }).category, "quota_exceeded");
 assert.equal(classifyGeminiError({ status: 429, message: "RESOURCE_EXHAUSTED" }).isExternalLimit, true);
