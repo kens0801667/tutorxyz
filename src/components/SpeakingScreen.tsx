@@ -645,26 +645,17 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
     const session = sessionRef.current;
     if (!session || isFinishedRef.current || allWordsDoneRef.current || isSendingHelper) return;
 
-    const currentWord = session.getCurrentWord() || words.find((w) => !wordResultsRef.current.has(w.word.toLowerCase()));
-
     try {
       setIsSendingHelper(true);
       if (action === 'skip') {
         setHelperNotice(t('speaking.helpers.sent_skip'));
-        // Frontend-owned skip: immediately advances UI and dispatches the next word to the Live model
         session.skipCurrentWord(t('speaking.word_needs_practice'));
       } else if (action === 'repeat') {
         setHelperNotice(t('speaking.helpers.sent_repeat'));
-        const promptText = currentWord
-          ? `Please repeat the meaning clue "${currentWord.translation}" clearly in the student's language, and ask me to pronounce and spell the English word. DO NOT say the English word aloud!`
-          : "Please repeat the current word's meaning clue clearly without saying the English word.";
-        session.sendRealtimeInput({ text: promptText });
+        session.requestRepeat();
       } else {
         setHelperNotice(t('speaking.helpers.sent_hint'));
-        const promptText = currentWord
-          ? `Please give me a small hint (such as the first letter or how many letters it has) for the word "${currentWord.translation}" without revealing the full English word or full spelling yet.`
-          : 'Please give me a small spelling hint without saying the full English word.';
-        session.sendRealtimeInput({ text: promptText });
+        session.requestHint();
       }
 
       if (helperTimerRef.current) clearTimeout(helperTimerRef.current);

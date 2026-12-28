@@ -113,7 +113,7 @@ async function streamPcmFixture(session: any, fixtureName: string) {
     session.sendRealtimeInput({
       audio: { data: slice.toString('base64'), mimeType: 'audio/pcm;rate=16000' },
     });
-    await sleep(60);
+    await sleep(95);
   }
 
   // Send brief silence + explicit audioStreamEnd so Gemini Live's server-side VAD closes the turn reliably
@@ -178,7 +178,8 @@ async function runLanguageRegression(lang: string, style: TeacherStyle, skipWrit
     const beforeLen = transcripts.length;
     while (Date.now() < deadline) {
       if (liveError) throw liveError;
-      if (turnCounter > prevTurns && Date.now() - lastActivityAt > 600) {
+      // Wait 1200ms of quiet after turnComplete so tool-response audio finishes before streaming next fixture
+      if (turnCounter > prevTurns && Date.now() - lastActivityAt > 1200) {
         break;
       }
       await sleep(200);
@@ -338,18 +339,35 @@ async function runLanguageRegression(lang: string, style: TeacherStyle, skipWrit
         : `Kept open & rejected repeated partial spelling: "${afterScheduleRepeatPartial.slice(0, 100)}"`,
     });
 
-    // Step 2c: If schedule is still open, stream full complete spelling ("S. C. H. E. D. U. L. E.")
+    // Step 2c: Student drops ONE letter in the middle ("schedule. S. C. H. D. U. L. E.", missing 'e'!)
+    // MUST STILL NOT pass!
+    let afterScheduleMissingMid = '';
     if (!wordResults.has('schedule')) {
       const t2c = turnCounter;
+      await streamPcmFixture(session, 'schedule_missing_mid.pcm');
+      afterScheduleMissingMid = await waitForNextTurn(t2c, 18000);
+    }
+    const scheduleAfterMissingMid = wordResults.get('schedule');
+    checks.push({
+      name: 'Live guardrail: middle missing letter ("S. C. H. D. U. L. E.") STILL does NOT pass',
+      passed: !scheduleAfterMissingMid?.passed,
+      detail: scheduleAfterMissingMid
+        ? `Closed without passing (passed=${scheduleAfterMissingMid.passed}, score=${scheduleAfterMissingMid.score})`
+        : `Kept open & rejected missing middle letter: "${afterScheduleMissingMid.slice(0, 100)}"`,
+    });
+
+    // Step 2d: If schedule is still open, stream full complete spelling ("S. C. H. E. D. U. L. E.")
+    if (!wordResults.has('schedule')) {
+      const t2d = turnCounter;
       await streamPcmFixture(session, 'schedule_complete.pcm');
-      await waitForNextTurn(t2c, 18000);
+      await waitForNextTurn(t2d, 18000);
       if (!wordResults.has('schedule')) {
         await sleep(2500);
       }
     }
     const scheduleFinal = wordResults.get('schedule');
     checks.push({
-      name: 'Live Word #2 ("schedule"): recorded via recordWordResult (after complete spelling or 2-strike fail)',
+      name: 'Live Word #2 ("schedule"): recorded cleanly after full spelling',
       passed: Boolean(scheduleFinal),
       detail: scheduleFinal
         ? `passed=${scheduleFinal.passed}, score=${scheduleFinal.score}`

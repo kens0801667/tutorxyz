@@ -10,6 +10,24 @@ import {
 } from "@google/genai";
 import { Word, TestQuestion, MultipleChoiceQuestion, FillInTheBlankQuestion, TeacherStyle } from "../types";
 import { logApiError } from "./logger";
+import {
+  LiveWordInput,
+  LiveWordResult,
+  LiveWordStateMachine,
+  StudentSpeechReport,
+  BlindGraderOutcome,
+  analyzeIncompleteSpellingInTranscript,
+  detectUnambiguousPartialSpellingInTranscript,
+  isPronunciationMatch,
+} from "./liveGrader";
+
+export {
+  LiveWordStateMachine,
+  analyzeIncompleteSpellingInTranscript,
+  detectUnambiguousPartialSpellingInTranscript,
+  isPronunciationMatch,
+};
+export type { LiveWordInput, LiveWordResult, StudentSpeechReport, BlindGraderOutcome };
 
 export const AUTO_MODEL = "auto";
 
@@ -1363,455 +1381,15 @@ export async function evaluateSpeakingDialog(
   }
 }
 
-export interface LiveWordInput {
-  word: string;
-  translation: string;
-}
-
-export interface LiveWordResult {
-  word: string;
-  passed: boolean;
-  score: number;
-  feedback: string;
-}
-
 export interface LiveSpeakingSessionHandle {
   sendRealtimeInput: (params: Parameters<Session["sendRealtimeInput"]>[0]) => void;
   sendClientContent: (params: Parameters<Session["sendClientContent"]>[0]) => void;
   sendToolResponse: (params: Parameters<Session["sendToolResponse"]>[0]) => void;
   close: () => void;
   getCurrentWord: () => { index: number; word: string; translation: string } | null;
-  skipCurrentWord: (feedback?: string) => {
-    skipped: { index: number; word: string; translation: string };
-    nextWord: { index: number; word: string; translation: string } | null;
-    allCompleted: boolean;
-  } | null;
-}
-
-export type LiveToolRecordOutcome =
-  | {
-      kind: "recorded";
-      result: LiveWordResult;
-      completedCount: number;
-      totalCount: number;
-      nextWord: { index: number; word: string; translation: string } | null;
-      allCompleted: boolean;
-      passedCount: number;
-      averageScore: number;
-      summary: string;
-    }
-  | {
-      kind: "rejected_incomplete_spelling";
-      heardLetters: string;
-      expectedLetters: string;
-      missingCount: number;
-      currentWord: { index: number; word: string; translation: string };
-      completedCount: number;
-      totalCount: number;
-    }
-  | {
-      kind: "duplicate_already_recorded";
-      duplicateWord: string;
-      currentWord: { index: number; word: string; translation: string } | null;
-      completedCount: number;
-      totalCount: number;
-    }
-  | {
-      kind: "already_completed";
-      completedCount: number;
-      totalCount: number;
-      passedCount: number;
-      averageScore: number;
-      summary: string;
-    };
-
-function normalizeEnglishLetters(raw: string): string {
-  return (raw || "").toLowerCase().replace(/[^a-z]/g, "");
-}
-
-const SPOKEN_LETTER_ALIASES: Record<string, string> = {
-  ay: "a",
-  bee: "b",
-  see: "c",
-  sea: "c",
-  dee: "d",
-  ee: "e",
-  ef: "f",
-  eff: "f",
-  gee: "g",
-  aitch: "h",
-  ech: "h",
-  eye: "i",
-  jay: "j",
-  kay: "k",
-  el: "l",
-  ell: "l",
-  em: "m",
-  en: "n",
-  oh: "o",
-  pee: "p",
-  cue: "q",
-  queue: "q",
-  ar: "r",
-  are: "r",
-  es: "s",
-  ess: "s",
-  tee: "t",
-  tea: "t",
-  you: "u",
-  vee: "v",
-  ex: "x",
-  why: "y",
-  zee: "z",
-  zed: "z",
-};
-
-function isSubsequence(needle: string, haystack: string): boolean {
-  let j = 0;
-  for (let i = 0; i < haystack.length && j < needle.length; i++) {
-    if (haystack[i] === needle[j]) j++;
-  }
-  return j === needle.length;
-}
-
-function longestCommonSubsequenceLength(a: string, b: string): number {
-  const m = a.length;
-  const n = b.length;
-  if (m === 0 || n === 0) return 0;
-  let prev = new Uint16Array(n + 1);
-  let curr = new Uint16Array(n + 1);
-  for (let i = 1; i <= m; i++) {
-    for (let j = 1; j <= n; j++) {
-      if (a.charCodeAt(i - 1) === b.charCodeAt(j - 1)) {
-        curr[j] = prev[j - 1] + 1;
-      } else {
-        curr[j] = prev[j] >= curr[j - 1] ? prev[j] : curr[j - 1];
-      }
-    }
-    const tmp = prev;
-    prev = curr;
-    curr = tmp;
-    curr.fill(0);
-  }
-  return prev[n];
-}
-
-export interface PartialSpellingAnalysis {
-  spelled: string;
-  matchedCount: number;
-  expectedCount: number;
-  missingCount: number;
-}
-
-/**
- * Inspects accumulated ASR input transcription using LCS (Longest Common Subsequence)
- * letter coverage to catch BOTH:
- *  - Partial spelling (e.g. "schedule s c h e" -> only 4/8 letters covered)
- *  - Repeated partial spelling (e.g. "schedule s c h e" + "s c h e" -> "schesche", length 8,
- *    yet LCS with "schedule" is still only 5/8, missing d-u-l!)
- *  - Short-word repeated partial spelling (e.g. "dog d o" + "d o" -> "dodo", missing g!)
- * Allows 1-letter ASR noise on long words (>= 5 letters) when total spelled length >= expected
- * so genuine full spellings are never falsely rejected.
- */
-export function analyzeIncompleteSpellingInTranscript(
-  transcript: string,
-  targetWord: string
-): PartialSpellingAnalysis | null {
-  const targetLetters = normalizeEnglishLetters(targetWord);
-  if (targetLetters.length < 3 || !transcript.trim()) return null;
-
-  // Strip occurrences of the whole target word (e.g. "schedule") so only spelled letters remain
-  const escapedTarget = targetWord
-    .trim()
-    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-    .replace(/\s+/g, "\\s+");
-  const withoutFullWord = transcript.replace(new RegExp(`\\b${escapedTarget}\\b`, "gi"), " ");
-
-  const tokens = withoutFullWord
-    .toLowerCase()
-    .split(/[^a-z]+/)
-    .filter(Boolean);
-  if (tokens.length === 0) return null;
-
-  const spelledChunks: string[] = [];
-  for (const tok of tokens) {
-    if (tok.length === 1) {
-      spelledChunks.push(tok);
-    } else if (SPOKEN_LETTER_ALIASES[tok]) {
-      spelledChunks.push(SPOKEN_LETTER_ALIASES[tok]);
-    } else if (tok.length < targetLetters.length && isSubsequence(tok, targetLetters)) {
-      // Catches ASR-merged partial letter runs such as "sche", "sc", "he", "sched"
-      spelledChunks.push(tok);
-    }
-  }
-
-  const spelled = spelledChunks.join("");
-  if (spelled.length < 2) return null;
-
-  const matchedCount = longestCommonSubsequenceLength(spelled, targetLetters);
-  const missingCount = targetLetters.length - matchedCount;
-  if (missingCount <= 0) return null;
-
-  // Reject whenever:
-  // 1) 2+ letters of the target word were NEVER spelled in order (catches "sche", "schesche", etc.)
-  // 2) Short word (3-4 letters) is missing even 1 letter (catches "dodo" missing "g", "boo" missing "k")
-  // 3) Long word missed the final letter(s) with total spelled length strictly shorter than target (e.g. "schedul")
-  const isClearGap = missingCount >= 2;
-  const isShortWordMissing = targetLetters.length <= 4 && missingCount >= 1;
-  const isTruncatedEnding =
-    missingCount === 1 && spelled.length < targetLetters.length && targetLetters.startsWith(spelled);
-
-  if (isClearGap || isShortWordMissing || isTruncatedEnding) {
-    return {
-      spelled,
-      matchedCount,
-      expectedCount: targetLetters.length,
-      missingCount,
-    };
-  }
-  return null;
-}
-
-export function detectUnambiguousPartialSpellingInTranscript(
-  transcript: string,
-  targetWord: string
-): string | null {
-  return analyzeIncompleteSpellingInTranscript(transcript, targetWord)?.spelled ?? null;
-}
-
-/**
- * Frontend-owned sequential state machine for Gemini Live oral tests.
- * Reveals only ONE word at a time to the Live model so it is structurally impossible
- * for the AI teacher to jump ahead to the next word before the UI advances, AND strictly
- * verifies complete letter-by-letter spelling before allowing a word to pass.
- */
-export class LiveWordStateMachine {
-  private readonly words: LiveWordInput[];
-  private currentIndex = 0;
-  private readonly completedMap = new Map<string, LiveWordResult>();
-  private currentWordTranscript = "";
-  private spellingRejectCount = 0;
-
-  constructor(words: LiveWordInput[]) {
-    this.words = [...words];
-  }
-
-  appendInputTranscript(chunk: string): void {
-    if (!chunk) return;
-    this.currentWordTranscript = `${this.currentWordTranscript} ${chunk}`.trim();
-  }
-
-  private advanceIndex(): void {
-    this.currentIndex += 1;
-    this.currentWordTranscript = "";
-    this.spellingRejectCount = 0;
-  }
-
-  getTotalCount(): number {
-    return this.words.length;
-  }
-
-  getCompletedCount(): number {
-    return this.completedMap.size;
-  }
-
-  isAllCompleted(): boolean {
-    return this.currentIndex >= this.words.length;
-  }
-
-  getCurrentWord(): { index: number; word: string; translation: string } | null {
-    if (this.currentIndex >= this.words.length) return null;
-    const w = this.words[this.currentIndex];
-    return { index: this.currentIndex + 1, word: w.word, translation: w.translation };
-  }
-
-  getRemainingWords(): LiveWordInput[] {
-    return this.words.slice(this.currentIndex);
-  }
-
-  getSummaryStats(): { passedCount: number; averageScore: number; summary: string } {
-    const allResults = Array.from(this.completedMap.values());
-    const passedCount = allResults.filter((r) => r.passed).length;
-    const averageScore =
-      allResults.length > 0
-        ? Math.round(allResults.reduce((acc, r) => acc + r.score, 0) / allResults.length)
-        : 0;
-    const summary = allResults
-      .map((r) => `${r.word}:${r.passed ? "passed" : "needs_practice"}(${r.score})`)
-      .join(", ");
-    return { passedCount, averageScore, summary };
-  }
-
-  private matchesWord(raw: string, candidate: LiveWordInput): boolean {
-    const cleaned = raw.trim().toLowerCase();
-    if (!cleaned) return false;
-    const targetWord = candidate.word.toLowerCase();
-    const targetTrans = candidate.translation.toLowerCase();
-    return (
-      cleaned === targetWord ||
-      cleaned === targetTrans ||
-      cleaned.includes(targetWord) ||
-      targetWord.includes(cleaned)
-    );
-  }
-
-  recordFromTool(args: {
-    word?: string;
-    passed?: boolean;
-    score?: number;
-    feedback?: string;
-    spelledLetters?: string;
-  }): LiveToolRecordOutcome {
-    const statsBefore = this.getSummaryStats();
-    if (this.currentIndex >= this.words.length) {
-      return {
-        kind: "already_completed",
-        completedCount: this.completedMap.size,
-        totalCount: this.words.length,
-        ...statsBefore,
-      };
-    }
-
-    const activeWord = this.words[this.currentIndex];
-    const currentWordMeta = this.getCurrentWord()!;
-    const rawWord = String(args.word || "").trim();
-
-    // Guard against late/duplicate tool calls for an already-completed earlier word
-    // (e.g., user clicked Skip on Word #1 and model sent a delayed recordWordResult for Word #1)
-    if (rawWord && !this.matchesWord(rawWord, activeWord)) {
-      const earlierMatch = this.words
-        .slice(0, this.currentIndex)
-        .find((w) => this.matchesWord(rawWord, w));
-      if (earlierMatch) {
-        return {
-          kind: "duplicate_already_recorded",
-          duplicateWord: earlierMatch.word,
-          currentWord: currentWordMeta,
-          completedCount: this.completedMap.size,
-          totalCount: this.words.length,
-        };
-      }
-    }
-
-    const rawPassed = Boolean(args.passed);
-    const score =
-      typeof args.score === "number" && !Number.isNaN(args.score)
-        ? Math.max(0, Math.min(100, Math.round(args.score)))
-        : rawPassed
-          ? 100
-          : 60;
-    const passed = rawPassed && score >= 70;
-
-    // Layer 1 & Layer 2 strict spelling verification when the model tries to mark a word PASSED:
-    // Prevent passing when the student only spelled part of the word (e.g. "s-c-h-e" or repeated "s-c-h-e" + "s-c-h-e")
-    if (passed) {
-      const targetLetters = normalizeEnglishLetters(activeWord.word);
-      const spelledLetters = normalizeEnglishLetters(
-        typeof args.spelledLetters === "string" ? args.spelledLetters : ""
-      );
-
-      // Layer 1: Hard check against model-reported spelledLetters (required when passing!)
-      const lcsModel = longestCommonSubsequenceLength(spelledLetters, targetLetters);
-      const modelMissingCount = targetLetters.length - lcsModel;
-      const isModelIncomplete =
-        spelledLetters.length < targetLetters.length ||
-        modelMissingCount >= 2 ||
-        (spelledLetters !== targetLetters && this.spellingRejectCount < 2);
-
-      if (isModelIncomplete) {
-        this.spellingRejectCount += 1;
-        return {
-          kind: "rejected_incomplete_spelling",
-          heardLetters: spelledLetters,
-          expectedLetters: targetLetters,
-          missingCount: Math.max(1, modelMissingCount || targetLetters.length - spelledLetters.length),
-          currentWord: currentWordMeta,
-          completedCount: this.completedMap.size,
-          totalCount: this.words.length,
-        };
-      }
-
-      // Layer 2: Cross-check accumulated ASR input transcription using LCS coverage.
-      // NEVER bypass when 2+ letters are clearly missing (e.g. repeating "s-c-h-e" twice still misses d-u-l!).
-      const transcriptAnalysis = analyzeIncompleteSpellingInTranscript(
-        this.currentWordTranscript,
-        activeWord.word
-      );
-      if (
-        transcriptAnalysis &&
-        (transcriptAnalysis.missingCount >= 2 || this.spellingRejectCount < 2)
-      ) {
-        this.spellingRejectCount += 1;
-        return {
-          kind: "rejected_incomplete_spelling",
-          heardLetters: transcriptAnalysis.spelled,
-          expectedLetters: targetLetters,
-          missingCount: transcriptAnalysis.missingCount,
-          currentWord: currentWordMeta,
-          completedCount: this.completedMap.size,
-          totalCount: this.words.length,
-        };
-      }
-    }
-
-    const result: LiveWordResult = {
-      word: activeWord.word,
-      passed,
-      score,
-      feedback: String(args.feedback || (passed ? "Great job!" : "Keep practicing spelling!")),
-    };
-
-    this.completedMap.set(activeWord.word.toLowerCase(), result);
-    this.advanceIndex();
-
-    const stats = this.getSummaryStats();
-    return {
-      kind: "recorded",
-      result,
-      completedCount: this.completedMap.size,
-      totalCount: this.words.length,
-      nextWord: this.getCurrentWord(),
-      allCompleted: this.isAllCompleted(),
-      ...stats,
-    };
-  }
-
-  skipCurrentWord(feedback = "Skipped"): {
-    skipped: { index: number; word: string; translation: string };
-    result: LiveWordResult;
-    completedCount: number;
-    totalCount: number;
-    nextWord: { index: number; word: string; translation: string } | null;
-    allCompleted: boolean;
-    passedCount: number;
-    averageScore: number;
-    summary: string;
-  } | null {
-    if (this.currentIndex >= this.words.length) return null;
-    const skippedIndex = this.currentIndex + 1;
-    const activeWord = this.words[this.currentIndex];
-
-    const result: LiveWordResult = {
-      word: activeWord.word,
-      passed: false,
-      score: 50,
-      feedback,
-    };
-
-    this.completedMap.set(activeWord.word.toLowerCase(), result);
-    this.advanceIndex();
-
-    const stats = this.getSummaryStats();
-    return {
-      skipped: { index: skippedIndex, word: activeWord.word, translation: activeWord.translation },
-      result,
-      completedCount: this.completedMap.size,
-      totalCount: this.words.length,
-      nextWord: this.getCurrentWord(),
-      allCompleted: this.isAllCompleted(),
-      ...stats,
-    };
-  }
+  requestRepeat: () => void;
+  requestHint: () => void;
+  skipCurrentWord: (feedback?: string) => BlindGraderOutcome | null;
 }
 
 export interface LiveSpeakingCallbacks {
@@ -1849,90 +1427,72 @@ export async function startLiveSpeakingSession(
   }
 
   const langName = getLangName(lang);
-  const stateMachine = new LiveWordStateMachine(words);
+  const stateMachine = new LiveWordStateMachine(words, lang);
   const firstWord = stateMachine.getCurrentWord();
   let finishTriggered = false;
+  // Prevent the Live model from looping submitStudentSpeech multiple times for a single student turn
+  // before finishing its spoken response (which would double-count failedAttempts).
+  let gradeLockedUntilTurnComplete = false;
+  let lastGraderResponsePayload: Record<string, any> | null = null;
 
   let stylePrompt = "";
   switch (teacherStyle) {
     case "enthusiastic":
-      stylePrompt = `【Your Style: The Enthusiastic Motivator】
-Traits: High energy, encouraging, and warm. Praise the student warmly in ${langName}. If they make a mistake, encourage gently and give a small hint.`;
+      stylePrompt = `【Your Voice Style: Enthusiastic & Warm】
+Speak with warm, upbeat, encouraging energy in ${langName}.`;
       break;
     case "strict":
-      stylePrompt = `【Your Style: The Strict Academic】
-Traits: Concise, focused on accurate English pronunciation and exact English spelling. Point out pronunciation or letter errors immediately and clearly in ${langName}.`;
+      stylePrompt = `【Your Voice Style: Clear & Focused】
+Speak clearly, concisely, and steadily in ${langName}.`;
       break;
     case "socratic":
-      stylePrompt = `【Your Style: The Socratic Guide】
-Traits: Guiding and patient. Give phonics, first-letter, or word-length clues in ${langName} to help the student work out the English word and spelling themselves.`;
+      stylePrompt = `【Your Voice Style: Patient & Gentle】
+Speak warmly, patiently, and encouragingly in ${langName}.`;
       break;
     case "humorous":
-      stylePrompt = `【Your Style: The Comedian】
-Traits: Friendly, lighthearted, and fun. Keep the mood relaxed in ${langName} while staying focused on testing each English word.`;
+      stylePrompt = `【Your Voice Style: Friendly & Playful】
+Speak in a cheerful, lighthearted tone in ${langName}.`;
       break;
   }
 
-  const firstLetterCount = firstWord ? firstWord.word.replace(/\s+/g, "").length : 0;
+  // BLIND-LIVE ARCHITECTURE:
+  // The Live model NEVER sees the secret English target words!
+  // It acts strictly as (1) a literal ear reporting what the student actually said via `submitStudentSpeech`,
+  // and (2) a natural teacher voice speaking the exact `speakText` returned by our deterministic frontend grader.
+  const systemInstruction = `You are the voice interface of "Teacher Gemini", an English vocabulary tutor speaking strictly in ${langName}.
 
-  const systemInstruction = `You are "Teacher Gemini", a professional English vocabulary tutor for a student whose native language is ${langName}.
+CRITICAL ARCHITECTURE — BLIND VOICE INTERFACE (NO SELF-GRADING):
+- You DO NOT know the secret English answers for ANY of the ${words.length} questions, and you DO NOT grade on your own!
+- Our backend grading engine holds all secret answers, checks every single letter strictly, tracks progress, and gives you the exact response (\`speakText\`) to read aloud.
+- NEVER guess, correct, auto-complete, or invent any English spelling or answer!
 
-CORE OBJECTIVE:
-Conduct a structured oral test for ${words.length} English vocabulary words, strictly ONE BY ONE from #1 to #${words.length}.
-You give the meaning cue in ${langName}, and the student must answer in English by:
-(1) Pronouncing the target English word, AND
-(2) Spelling out the English letters one by one (e.g., "pencil, P-E-N-C-I-L").
-
-CRITICAL ARCHITECTURE — JUST-IN-TIME SINGLE WORD (100% UI SYNC):
-- You are ONLY given ONE word at a time. You DO NOT know Words #2 through #${words.length} yet!
-- NEVER make up, guess, or invent a next word on your own!
-- The ONLY way to receive the next word is to call \`recordWordResult\` when the current word is finished. The tool response will immediately hand you the next word's ${langName} cue and secret English spelling while updating the student's screen in sync.
-
-ABSOLUTE RULES — NEVER VIOLATE:
-1. **NEVER SAY THE TARGET ENGLISH WORD OR ANY MISSING LETTERS ALOUD**:
-   - When asking a question, speak ONLY in ${langName} using the ${langName} cue (e.g., "${getLocalizedLiveCueExample(lang, firstWord?.translation || "")}").
-   - You are STRICTLY PROHIBITED from saying or spelling the target English word OR ANY remaining/missing letters until AFTER the student has answered completely OR failed 2 full attempts (or skipped).
-   - **CRITICAL ANTI-LEAK RULE FOR PARTIAL SPELLING**: If the student stops halfway while spelling (for example, saying only "S-C-H-E" for an 8-letter word), NEVER say or spell the remaining letters (NEVER give away "D-U-L-E" or any single remaining letter)! Only tell them how many letters they got so far and how many letters remain (e.g., "你拼出前面 4 個字母了，後面還有 4 個字母喔，請繼續拼完！"), and wait for THEM to spell the rest!
-   - NEVER ask the student for the ${langName} meaning of an English word. Always test the student's **English pronunciation AND English spelling** from the ${langName} cue!
-   - NEVER switch to any other language (such as Chinese) when ${langName} is not Chinese; ALL teacher speech, praise, hints, and feedback MUST be strictly in ${langName}!
-2. **EXACT FLOW FOR THE CURRENT WORD**:
-   - Step A: Say the current word's ${langName} cue ONLY and ask the student to pronounce the English word and spell it in English letters.
-   - Step B: Wait for the student to speak and evaluate BOTH their English pronunciation AND COMPLETE letter-by-letter English spelling:
-     - **STRICT COMPLETE SPELLING RULE**: The student MUST spell **EVERY SINGLE LETTER** from first to last in exact order! If they stop halfway (e.g., spelling only "S-C-H-E" for "schedule"), OR if they repeat the same first letters again ("S-C-H-E" a second time instead of spelling the remaining letters), NEVER pass them AND NEVER tell them the remaining letters! Tell them they repeated the same letters / still missed the remaining letters and ask them to spell the remaining letters (or after 2 failed attempts, kindly reveal the spelling and call \`recordWordResult\` with \`passed=false, score=50\`).
-     - If they only pronounce the English word correctly, briefly praise in ${langName} and ask them to spell out ALL the English letters.
-     - If they only spell it correctly, briefly praise in ${langName} and ask them to pronounce the English word.
-     - If wrong, give a small hint in ${langName} (such as the total letter count or syllable sound) without revealing the remaining letters or full spelling. After at most 2 failed attempts, kindly reveal the English word & spelling and finish the word.
-   - Step C: **MANDATORY TOOL CALL ONLY WHEN THE CURRENT WORD IS FINISHED** —
-     - **DO NOT** call \`recordWordResult\` if the student only pronounced the word, or only spelled part of the letters, or you are still waiting for them to finish or retry!
-     - When calling \`recordWordResult\`, you MUST report the EXACT literal letters you actually heard in \`spelledLetters\` (never auto-complete missing letters — the system verifies every letter and will REJECT incomplete spelling!).
-     - ONLY call \`recordWordResult\` when the current word is completely done (either: (1) student pronounced AND spelled EVERY SINGLE LETTER correctly -> \`passed=true\`, OR (2) student failed 2 full attempts -> \`passed=false\`).
-     - Call \`recordWordResult\` **BEFORE** transitioning to the next word, then wait for the tool response to get the next word. After receiving the tool response, speak ONE concise turn in ${langName}: brief feedback for the finished word + ask the new \`nextWordCue\` (NEVER say \`nextWordSecretEnglish\` aloud!).
-3. **STRICT COMPLETION CONDITION**:
-   - You MUST test ALL ${words.length} words one by one.
-   - You are STRICTLY FORBIDDEN from calling \`finishTest\` before the tool returns \`ALL_WORDS_COMPLETED\`.
-   - As soon as the tool returns \`ALL_WORDS_COMPLETED\`, say a short 1-sentence accurate summary in ${langName} and IMMEDIATELY call \`finishTest\`.
-4. **CONCISE & RESPONSIVE**:
-   - Keep every spoken turn short (1–2 sentences in ${langName}).
-   - Respond promptly whenever the student pauses.
+MANDATORY TURN PROTOCOL — FOLLOW EVERY SINGLE TIME:
+1. **When the student finishes speaking (answering, pronouncing, spelling, or asking for repeat/hint/skip)**:
+   - DO NOT speak your own verdict first!
+   - IMMEDIATELY call \`submitStudentSpeech\` with:
+     - \`heardWord\`: the exact English word the student pronounced (or "" if they only spelled letters).
+     - \`heardLetters\`: the EXACT literal sequence of English letters you actually heard them spell aloud, separated by hyphens (e.g. "S-C-H-E" if they stopped after E, or "S-C-H-D-U-L-E" if they skipped a letter, or "" if they did not spell). **CRITICAL ANTI-AUTOCORRECT RULE: Even if the student pronounced the English word first (e.g. 'schedule'), NEVER infer, insert, or restore any skipped letter! Count every single letter actually spoken aloud and report ONLY those exact letters (e.g. if you hear 7 letters 'S-C-H-D-U-L-E', report 'S-C-H-D-U-L-E', NOT 8 letters)!**
+     - \`studentIntent\`: "answer" (default), or "repeat" / "hint" / "skip" if the student asked for that.
+2. **When you receive the tool response containing \`speakText\`**:
+   - Read / speak \`speakText\` aloud naturally in ${langName} using your teacher voice style.
+   - Stay 100% faithful to \`speakText\` — NEVER add, reveal, or guess any English letters that are not explicitly written inside \`speakText\`!
+   - NEVER switch to any language other than ${langName} (except for English words/letters explicitly present in \`speakText\`).
+3. **When the tool response has \`allCompleted: true\`**:
+   - Speak \`speakText\` aloud warmly in ${langName}, and IMMEDIATELY call \`finishTest\` with the exact \`averageScore\` provided!
+   - NEVER call \`finishTest\` before \`allCompleted: true\` is returned.
 
 ${stylePrompt}
 
-CURRENT WORD TO TEST (Word #1 of ${words.length}):
-- Cue (${langName}): "${firstWord?.translation || ""}"
-- Secret target English word (DO NOT SAY ALOUD): "${firstWord?.word || ""}"
-- Letter count: ${firstLetterCount}
-
-(Words #2 to #${words.length} are hidden and will be provided one by one in \`recordWordResult\` tool responses.)
-
-【Session Start】
-Greet the student briefly in ${langName} (1 short sentence), then IMMEDIATELY ask Word #1 by saying ONLY its ${langName} cue ("${firstWord?.translation || ""}") and asking the student to say the English word and spell it out in English letters. DO NOT say the English word "${firstWord?.word || ""}" aloud!`;
+SESSION START (Word #1 of ${words.length}):
+- Word #1 meaning cue (${langName}): "${firstWord?.translation || ""}"
+- Greet the student briefly in ${langName} (1 short sentence), then IMMEDIATELY ask Word #1 by saying ONLY its ${langName} cue ("${firstWord?.translation || ""}") — e.g., "${getLocalizedLiveCueExample(lang, firstWord?.translation || "")}" — and ask the student to pronounce the English word and spell EVERY letter one by one!`;
 
   try {
     const sessionPromise = getAI().live.connect({
       model: resolvedLiveModel,
       callbacks: {
         onopen: () => {
-          console.log(`Live session opened with model: ${resolvedLiveModel}`);
+          console.log(`Live session opened (Blind-Live Grader) with model: ${resolvedLiveModel}`);
         },
         onmessage: async (message: LiveServerMessage) => {
           const parts = message.serverContent?.modelTurn?.parts;
@@ -1950,161 +1510,88 @@ Greet the student briefly in ${langName} (1 short sentence), then IMMEDIATELY as
           }
 
           if (message.serverContent?.inputTranscription?.text) {
+            // Genuine new student speech arrived -> unlock grader for this turn
+            gradeLockedUntilTurnComplete = false;
             stateMachine.appendInputTranscript(message.serverContent.inputTranscription.text);
             callbacks.onInputTranscript?.(message.serverContent.inputTranscription.text);
           }
 
           if (message.serverContent?.turnComplete) {
+            gradeLockedUntilTurnComplete = false;
             callbacks.onTurnComplete?.();
           }
 
           if (message.serverContent?.interrupted) {
+            gradeLockedUntilTurnComplete = false;
             callbacks.onInterrupted();
           }
 
-          // Handle all tool calls with frontend-owned Just-In-Time single-word dispatch
           if (message.toolCall?.functionCalls?.length) {
             const responses: Array<{ id?: string; name?: string; response: Record<string, any> }> = [];
-            let recordedOneInThisBatch = false;
+            let processedSpeechInBatch = false;
 
             for (const call of message.toolCall.functionCalls) {
-              if (call.name === "recordWordResult") {
-                if (recordedOneInThisBatch) {
-                  const active = stateMachine.getCurrentWord();
+              if (call.name === "submitStudentSpeech") {
+                if (processedSpeechInBatch || (gradeLockedUntilTurnComplete && lastGraderResponsePayload)) {
                   responses.push({
                     id: call.id,
                     name: call.name,
-                    response: {
-                      status: "REJECTED_BATCH",
-                      currentWordIndex: active?.index,
-                      currentWordCue: active?.translation,
-                      currentWordSecretEnglish: active?.word,
-                      instruction: active
-                        ? `Only record ONE word per student turn! Wait for the student to answer Word #${active.index} ("${active.translation}") before calling recordWordResult again.`
-                        : "Only record ONE word per student turn!",
-                    },
+                    response: lastGraderResponsePayload
+                      ? {
+                          ...lastGraderResponsePayload,
+                          status: "ALREADY_EVALUATED_THIS_TURN",
+                          instruction: `Already evaluated this turn! Do NOT call submitStudentSpeech again until the student speaks next. Speak this message aloud in ${langName}: "${lastGraderResponsePayload.speakText}" and then wait quietly.`,
+                        }
+                      : {
+                          status: "IGNORED_DUPLICATE_IN_BATCH",
+                          instruction: "Already evaluated this student turn. Wait for the student to speak again.",
+                        },
                   });
                   continue;
                 }
+                processedSpeechInBatch = true;
+                gradeLockedUntilTurnComplete = true;
 
                 const args = (call.args || {}) as any;
-                const outcome = stateMachine.recordFromTool({
-                  word: args.word,
-                  passed: args.passed,
-                  score: args.score,
-                  feedback: args.feedback,
-                  spelledLetters: args.spelledLetters,
+                const outcome = stateMachine.submitStudentSpeech({
+                  heardWord: args.heardWord,
+                  heardLetters: args.heardLetters,
+                  studentIntent: args.studentIntent,
                 });
 
-                if (outcome.kind === "rejected_incomplete_spelling") {
-                  const active = outcome.currentWord;
-                  const heardDisplay = outcome.heardLetters
-                    ? outcome.heardLetters.toUpperCase().split("").join("-")
-                    : "(none)";
-                  console.warn(
-                    `Rejected incomplete spelling for "${active.word}": heard "${outcome.heardLetters}" (${outcome.heardLetters.length}/${outcome.expectedLetters.length} letters)`
+                // Advance UI synchronously BEFORE sending the spoken script back to Live!
+                if (outcome.advancedWord && outcome.recordedResult) {
+                  callbacks.onWordResult(
+                    outcome.recordedResult,
+                    outcome.completedCount,
+                    outcome.totalCount
                   );
-                  responses.push({
-                    id: call.id,
-                    name: call.name,
-                    response: {
-                      status: "REJECTED_INCOMPLETE_SPELLING",
-                      heardLetters: heardDisplay,
-                      heardCount: outcome.heardLetters.length,
-                      expectedCount: outcome.expectedLetters.length,
-                      missingCount: outcome.missingCount,
-                      currentWordIndex: active.index,
-                      currentWordCue: active.translation,
-                      instruction: `REJECTED: The student has STILL NOT spelled ALL ${outcome.expectedLetters.length} letters in order (heard: ${heardDisplay}, still missing ${outcome.missingCount} letters — repeating the first letters does NOT count!). Do NOT pass this word with passed=true! If the student has already failed 2 attempts, kindly reveal the full spelling and call recordWordResult with passed=false and score=50. Otherwise, STRICT ANTI-LEAK: NEVER say, pronounce, or spell ANY of the remaining ${outcome.missingCount} letters! In ${langName}, gently tell them ${outcome.missingCount} letters are still missing and ask them to spell the remaining letters themselves.`,
-                    },
-                  });
-                  continue;
                 }
 
-                if (outcome.kind === "duplicate_already_recorded") {
-                  const active = outcome.currentWord;
-                  responses.push({
-                    id: call.id,
-                    name: call.name,
-                    response: {
-                      status: "ALREADY_RECORDED",
-                      completedCount: outcome.completedCount,
-                      totalCount: outcome.totalCount,
-                      currentWordIndex: active?.index,
-                      currentWordCue: active?.translation,
-                      currentWordSecretEnglish: active?.word,
-                      currentWordLetterCount: active ? active.word.replace(/\s+/g, "").length : 0,
-                      instruction: active
-                        ? `Word "${outcome.duplicateWord}" was ALREADY recorded! Do NOT record it again. The student's screen is currently on Word #${active.index}: cue "${active.translation}", secret English word "${active.word}" (DO NOT say it aloud). Continue testing Word #${active.index} now.`
-                        : "All words are already recorded. Call finishTest now.",
-                    },
-                  });
-                  continue;
-                }
+                const payload = {
+                  verdict: outcome.verdict,
+                  completedCount: outcome.completedCount,
+                  totalCount: outcome.totalCount,
+                  allCompleted: outcome.allCompleted,
+                  averageScore: outcome.averageScore,
+                  speakText: outcome.speakText,
+                  instruction: outcome.allCompleted
+                    ? `All ${outcome.totalCount} words are complete! Speak this exact message aloud in ${langName}: "${outcome.speakText}" — and IMMEDIATELY call finishTest with score=${outcome.averageScore} and feedback="${outcome.speakText}".`
+                    : `Speak this message aloud naturally in ${langName}: "${outcome.speakText}". Do NOT add or reveal any extra English letters! Then wait quietly for the student to speak.`,
+                };
+                lastGraderResponsePayload = payload;
 
-                if (outcome.kind === "already_completed") {
-                  responses.push({
-                    id: call.id,
-                    name: call.name,
-                    response: {
-                      status: "ALL_WORDS_COMPLETED",
-                      completedCount: outcome.completedCount,
-                      totalCount: outcome.totalCount,
-                      passedCount: outcome.passedCount,
-                      averageScore: outcome.averageScore,
-                      summary: outcome.summary,
-                      instruction: `All ${outcome.totalCount} words are already completed (${outcome.passedCount}/${outcome.totalCount} passed, average ${outcome.averageScore}/100). Say a brief summary in ${langName} and IMMEDIATELY call finishTest with score=${outcome.averageScore}.`,
-                    },
-                  });
-                  continue;
-                }
-
-                recordedOneInThisBatch = true;
-                // Advance the UI BEFORE sending the next word to the model so UI is always ahead/in sync!
-                callbacks.onWordResult(outcome.result, outcome.completedCount, outcome.totalCount);
-
-                if (outcome.nextWord) {
-                  const next = outcome.nextWord;
-                  const nextLetterCount = next.word.replace(/\s+/g, "").length;
-                  responses.push({
-                    id: call.id,
-                    name: call.name,
-                    response: {
-                      status: "recorded",
-                      completedCount: outcome.completedCount,
-                      totalCount: outcome.totalCount,
-                      remainingCount: outcome.totalCount - outcome.completedCount,
-                      nextWordIndex: next.index,
-                      nextWordCue: next.translation,
-                      nextWordSecretEnglish: next.word,
-                      nextWordLetterCount: nextLetterCount,
-                      instruction: `Word "${outcome.result.word}" recorded (${outcome.completedCount}/${outcome.totalCount}). The student's screen has NOW switched to Word #${next.index}. In ONE brief turn in ${langName}: give brief feedback for "${outcome.result.word}" (if not already given), then ask Word #${next.index} using ONLY its ${langName} cue "${next.translation}". The secret target English word is "${next.word}" (${nextLetterCount} letters) — DO NOT say or spell "${next.word}" aloud!`,
-                    },
-                  });
-                } else {
-                  responses.push({
-                    id: call.id,
-                    name: call.name,
-                    response: {
-                      status: "ALL_WORDS_COMPLETED",
-                      completedCount: outcome.totalCount,
-                      totalCount: outcome.totalCount,
-                      passedCount: outcome.passedCount,
-                      averageScore: outcome.averageScore,
-                      summary: outcome.summary,
-                      remainingCount: 0,
-                      instruction: `All ${outcome.totalCount} words are now completed! Actual result: ${outcome.passedCount}/${outcome.totalCount} passed, average score ${outcome.averageScore}/100 (${outcome.summary}). Say a short 1-sentence accurate summary in ${langName} matching this actual result (do NOT claim all correct if passedCount < ${outcome.totalCount}) and IMMEDIATELY call finishTest with score=${outcome.averageScore}.`,
-                    },
-                  });
-                }
+                responses.push({
+                  id: call.id,
+                  name: call.name,
+                  response: payload,
+                });
               } else if (call.name === "finishTest") {
                 const active = stateMachine.getCurrentWord();
                 if (active) {
-                  // HARD GUARDRAIL: Never allow finishTest before ALL words have been tested!
-                  const activeLetterCount = active.word.replace(/\s+/g, "").length;
+                  const repeatText = stateMachine.getRepeatSpeakText();
                   console.warn(
-                    `Blocked premature finishTest call (${stateMachine.getCompletedCount()}/${words.length} completed). Current active:`,
-                    active.word
+                    `Blocked premature finishTest call (${stateMachine.getCompletedCount()}/${words.length} completed).`
                   );
                   responses.push({
                     id: call.id,
@@ -2113,12 +1600,8 @@ Greet the student briefly in ${langName} (1 short sentence), then IMMEDIATELY as
                       status: "REJECTED_INCOMPLETE",
                       completedCount: stateMachine.getCompletedCount(),
                       totalCount: words.length,
-                      remainingCount: stateMachine.getRemainingWords().length,
-                      nextWordIndex: active.index,
-                      nextWordCue: active.translation,
-                      nextWordSecretEnglish: active.word,
-                      nextWordLetterCount: activeLetterCount,
-                      instruction: `REJECTED: You have only tested ${stateMachine.getCompletedCount()} of ${words.length} words! Do NOT end the test yet. Immediately ask Word #${active.index} by saying ONLY its ${langName} cue "${active.translation}". The secret target English word is "${active.word}" (DO NOT say it aloud).`,
+                      speakText: repeatText,
+                      instruction: `REJECTED: Only ${stateMachine.getCompletedCount()}/${words.length} words completed! Speak this message in ${langName}: "${repeatText}" and wait for the student.`,
                     },
                   });
                 } else {
@@ -2152,7 +1635,11 @@ Greet the student briefly in ${langName} (1 short sentence), then IMMEDIATELY as
           }
         },
         onclose: (event) => {
-          console.log("Live session closed", event);
+          console.log("Live session closed", {
+            code: event?.code,
+            reason: event?.reason,
+            wasClean: event?.wasClean,
+          });
           callbacks.onClose?.(event);
         },
         onerror: (error) => {
@@ -2182,51 +1669,45 @@ Greet the student briefly in ${langName} (1 short sentence), then IMMEDIATELY as
           {
             functionDeclarations: [
               {
-                name: "recordWordResult",
+                name: "submitStudentSpeech",
                 description:
-                  "Call ONLY when the current word is completely FINISHED (student pronounced AND spelled EVERY SINGLE LETTER correctly, OR failed 2 attempts). Calling this records the current word, updates the student's screen, and returns the NEXT word to test. NEVER call this if the student only spelled part of the word!",
+                  "MANDATORY: Call immediately after EVERY student utterance to report the exact literal English word and exact literal letters you heard. The grading engine evaluates the answer and returns `speakText` for you to say aloud.",
                 parameters: {
                   type: Type.OBJECT,
                   properties: {
-                    word: {
-                      type: Type.STRING,
-                      description: "The exact English target word that was just tested.",
-                    },
-                    spelledLetters: {
+                    heardWord: {
                       type: Type.STRING,
                       description:
-                        "The EXACT literal English letters you actually heard the student spell aloud (e.g., 'S-C-H-E-D-U-L-E', or 'S-C-H-E' if they stopped halfway, or '' if they did not spell). NEVER auto-complete missing letters!",
+                        "The exact English word the student pronounced aloud (e.g. 'schedule', 'dog'), or '' if they only spelled letters without pronouncing a word.",
                     },
-                    passed: {
-                      type: Type.BOOLEAN,
-                      description: "True ONLY if the student pronounced AND spelled EVERY SINGLE LETTER of the English word correctly.",
-                    },
-                    score: {
-                      type: Type.NUMBER,
-                      description: "Score for this word from 0 to 100.",
-                    },
-                    feedback: {
+                    heardLetters: {
                       type: Type.STRING,
-                      description: `Short feedback for this word in ${langName}.`,
+                      description:
+                        "The EXACT literal English letters the student spelled aloud separated by hyphens (e.g. 'S-C-H-E', 'S-C-H-D-U-L-E', 'D-O-G'), or '' if they did not spell any letters. CRITICAL: Even if heardWord was spoken right before spelling, NEVER infer or insert a skipped letter — report ONLY the exact letters spoken aloud!",
+                    },
+                    studentIntent: {
+                      type: Type.STRING,
+                      description:
+                        "One of 'answer' (default when student attempts the word/spelling), 'repeat', 'hint', or 'skip'.",
                     },
                   },
-                  required: ["word", "spelledLetters", "passed", "score", "feedback"],
+                  required: ["heardWord", "heardLetters"],
                 },
               },
               {
                 name: "finishTest",
                 description:
-                  "ONLY call after ALL words in the list have been tested and the tool returned ALL_WORDS_COMPLETED. Early calls will be rejected.",
+                  "ONLY call after submitStudentSpeech returns allCompleted=true. Early calls will be rejected.",
                 parameters: {
                   type: Type.OBJECT,
                   properties: {
                     score: {
                       type: Type.NUMBER,
-                      description: "Final overall score (0-100).",
+                      description: "Final overall averageScore returned by submitStudentSpeech.",
                     },
                     feedback: {
                       type: Type.STRING,
-                      description: `Final overall feedback for the student, written in ${langName}.`,
+                      description: `Final overall closing feedback in ${langName}.`,
                     },
                   },
                   required: ["score", "feedback"],
@@ -2240,41 +1721,45 @@ Greet the student briefly in ${langName} (1 short sentence), then IMMEDIATELY as
 
     const rawSession = await sessionPromise;
 
+    const speakDirective = (textToSpeak: string, isAllDone = false, avgScore = 0) => {
+      rawSession.sendRealtimeInput({
+        text: isAllDone
+          ? `SYSTEM DIRECTIVE: All words are now completed! Speak this message aloud naturally in ${langName}: "${textToSpeak}" — and IMMEDIATELY call finishTest with score=${avgScore} and feedback="${textToSpeak}".`
+          : `SYSTEM DIRECTIVE: Speak this exact message aloud naturally in ${langName} without adding any extra English letters: "${textToSpeak}" — then wait for the student.`,
+      });
+    };
+
     const handle: LiveSpeakingSessionHandle = {
       sendRealtimeInput: (params) => rawSession.sendRealtimeInput(params),
       sendClientContent: (params) => rawSession.sendClientContent(params),
       sendToolResponse: (params) => rawSession.sendToolResponse(params),
       close: () => rawSession.close(),
       getCurrentWord: () => stateMachine.getCurrentWord(),
+      requestRepeat: () => {
+        speakDirective(stateMachine.getRepeatSpeakText());
+      },
+      requestHint: () => {
+        speakDirective(stateMachine.getHintSpeakText());
+      },
       skipCurrentWord: (feedback?: string) => {
         const skippedOutcome = stateMachine.skipCurrentWord(feedback || "Skipped");
         if (!skippedOutcome) return null;
 
-        // Immediately advance the UI synchronously
-        callbacks.onWordResult(
-          skippedOutcome.result,
-          skippedOutcome.completedCount,
-          skippedOutcome.totalCount
-        );
-
-        // Inform the Live model of the skip and deliver the next word (or completion summary)
-        if (skippedOutcome.nextWord) {
-          const next = skippedOutcome.nextWord;
-          const nextLetterCount = next.word.replace(/\s+/g, "").length;
-          rawSession.sendRealtimeInput({
-            text: `SYSTEM UPDATE: The student skipped Word #${skippedOutcome.skipped.index} ("${skippedOutcome.skipped.translation}" = "${skippedOutcome.skipped.word}"). It is ALREADY recorded by the system — do NOT call recordWordResult for "${skippedOutcome.skipped.word}". The student's screen now shows Word #${next.index}. In ONE brief turn in ${langName}: kindly reveal "${skippedOutcome.skipped.word}" and its spelling, then IMMEDIATELY ask Word #${next.index} using ONLY its ${langName} cue "${next.translation}". The secret target English word for Word #${next.index} is "${next.word}" (${nextLetterCount} letters) — DO NOT say or spell "${next.word}" aloud!`,
-          });
-        } else {
-          rawSession.sendRealtimeInput({
-            text: `SYSTEM UPDATE: The student skipped the last word ("${skippedOutcome.skipped.translation}" = "${skippedOutcome.skipped.word}"). All ${skippedOutcome.totalCount} words are now recorded! Actual result: ${skippedOutcome.passedCount}/${skippedOutcome.totalCount} passed, average score ${skippedOutcome.averageScore}/100 (${skippedOutcome.summary}). Kindly reveal "${skippedOutcome.skipped.word}", give a short 1-sentence encouraging summary in ${langName}, and IMMEDIATELY call finishTest with score=${skippedOutcome.averageScore}.`,
-          });
+        if (skippedOutcome.recordedResult) {
+          callbacks.onWordResult(
+            skippedOutcome.recordedResult,
+            skippedOutcome.completedCount,
+            skippedOutcome.totalCount
+          );
         }
 
-        return {
-          skipped: skippedOutcome.skipped,
-          nextWord: skippedOutcome.nextWord,
-          allCompleted: skippedOutcome.allCompleted,
-        };
+        speakDirective(
+          skippedOutcome.speakText,
+          skippedOutcome.allCompleted,
+          skippedOutcome.averageScore
+        );
+
+        return skippedOutcome;
       },
     };
 
