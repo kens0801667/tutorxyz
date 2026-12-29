@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.3.1](https://github.com/kens0801667/tutorxyz/compare/v1.3.0...v1.3.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **analytics:** prevent dev/E2E pollution and refine GA4 SPA tracking ([8ab74a7](https://github.com/kens0801667/tutorxyz/commit/8ab74a7ae2bb1dd2a976922c305ab8c5aaf2964b))
+
 ## [1.3.0](https://github.com/kens0801667/tutorxyz/compare/v1.2.0...v1.3.0) (2026-12-29)
 
 
