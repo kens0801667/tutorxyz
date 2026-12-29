@@ -176,7 +176,11 @@
     "recording_speech": "Enregistrement… marque une pause ou clique ci-dessous",
     "done_speaking_btn": "J'ai fini de parler",
     "heard_prefix": "Entendu :",
-    "hint_example_label": "Indice d'exemple"
+    "hint_example_label": "Indice d'exemple",
+    "teacher_preparing": "Le professeur se prépare à parler...",
+    "voice_fallback_notice": "Aucun audio en direct reçu ; la voix de l'appareil a été utilisée pour lire la question.",
+    "audio_blocked_btn": "Cliquez ici pour activer la voix du professeur",
+    "leak_guard_notice": "Anomalie vocale détectée ; la question a été relue automatiquement."
   },
   "written": {
     "title": "Test Écrit",

@@ -7,6 +7,7 @@ import {
   buildLocalTeacherScriptSegments,
   classifyAndRankModels,
   classifyGeminiError,
+  detectAnswerLeakInOutput,
   detectUnambiguousPartialSpellingInTranscript,
   getFastThinkingConfig,
   getVoiceConfig,
@@ -595,5 +596,66 @@ assert.equal(normCustom.googleCalendarSyncEnabled, true);
 const normBuiltInCal = normalizeAppConfig({ calendarName: "tutorxyz學習紀錄" });
 assert.equal(normBuiltInCal.calendarNameLocked, false);
 assert.equal(normBuiltInCal.calendarName, "");
+
+// Test 15: Live anti-leak output transcript detector blocks direct word & spelled-letter leaks without false positives
+assert.equal(
+  detectAnswerLeakInOutput(
+    "第一題是蘋果，英文是 apple，拼法是 A-P-P-L-E。",
+    "apple",
+    "你好，我們開始口說測驗吧！第一題是「蘋果」，請說出它的英文發音，並把每個英文字母逐一拼出來！"
+  ),
+  true
+);
+assert.equal(
+  detectAnswerLeakInOutput(
+    "S C H E D U L E",
+    "schedule",
+    "接著第 2 題是「時間表」，請說出英文發音並逐字拼出字母！"
+  ),
+  true
+);
+assert.equal(
+  detectAnswerLeakInOutput(
+    "這題的答案是 pencil case",
+    "pencil case",
+    "第一題是「鉛筆盒」，請說出它的英文發音並逐字拼出！"
+  ),
+  true
+);
+assert.equal(
+  detectAnswerLeakInOutput(
+    "你好，我們開始口說測驗吧！第一題是「蘋果」，請說出它的英文發音，並把每個英文字母逐一拼出來！",
+    "apple",
+    "你好，我們開始口說測驗吧！第一題是「蘋果」，請說出它的英文發音，並把每個英文字母逐一拼出來！"
+  ),
+  false
+);
+// Hint Level 3 ("S-C" + "E") must NOT false-trigger leak guard
+assert.equal(
+  detectAnswerLeakInOutput(
+    "最後提示：前兩個字母是 S-C，最後一個字母是 E，加油完整拼出來！",
+    "schedule",
+    "最後提示：前兩個字母是 S-C，最後一個字母是 E，加油完整拼出來！"
+  ),
+  false
+);
+// Legitimate skip/max-attempts reveal where allowedSpeakText includes the word must NOT false-trigger
+assert.equal(
+  detectAnswerLeakInOutput(
+    "好的，我們先跳過這題！剛才的答案是 apple（A-P-P-L-E）。接著第 2 題是「圖書館」。",
+    "apple",
+    "好的，我們先跳過這題！剛才的答案是 apple（A-P-P-L-E）。接著第 2 題是「圖書館」。"
+  ),
+  false
+);
+// Cognate cue in Spanish/French where cue equals target word must NOT false-trigger
+assert.equal(
+  detectAnswerLeakInOutput(
+    'La primera palabra es "animal". ¿Cómo se pronuncia y se deletrea?',
+    "animal",
+    'La primera palabra es "animal". ¿Cómo se pronuncia y se deletrea?'
+  ),
+  false
+);
 
 console.log("ALL MODEL SELECTION, SPELLING GUARDRAIL, VOICE, 7-LANG TTS, DEFAULTS, CONFIG & API LED TESTS PASSED!");

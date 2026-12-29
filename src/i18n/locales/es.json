@@ -176,7 +176,11 @@
     "recording_speech": "Grabando… haz una pausa al terminar o pulsa el botón",
     "done_speaking_btn": "Terminé de hablar",
     "heard_prefix": "Se escuchó:",
-    "hint_example_label": "Pista de ejemplo"
+    "hint_example_label": "Pista de ejemplo",
+    "teacher_preparing": "El profesor se prepara para hablar...",
+    "voice_fallback_notice": "No se recibió audio en vivo; se usó la voz del dispositivo para leer la pregunta.",
+    "audio_blocked_btn": "Toca aquí para activar la voz del profesor",
+    "leak_guard_notice": "Se detectó una respuesta de voz anómala y se reprodujo la pregunta de nuevo."
   },
   "written": {
     "title": "Prueba Escrita",

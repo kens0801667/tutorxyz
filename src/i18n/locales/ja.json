@@ -176,7 +176,11 @@
     "recording_speech": "録音中…話し終えたら少し待つか下のボタンを押してね",
     "done_speaking_btn": "話し終わった・判定する",
     "heard_prefix": "聞き取った内容：",
-    "hint_example_label": "例文ヒント"
+    "hint_example_label": "例文ヒント",
+    "teacher_preparing": "先生が話し始める準備中...",
+    "voice_fallback_notice": "ライブ音声が再生されなかったため、システム音声で問題を読み上げました。",
+    "audio_blocked_btn": "タップして先生の音声を有効にする",
+    "leak_guard_notice": "音声出力の異常を検出したため、問題を安全に再再生しました。"
   },
   "written": {
     "title": "筆記テスト",

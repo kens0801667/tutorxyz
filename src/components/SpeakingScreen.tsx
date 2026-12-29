@@ -27,10 +27,12 @@ import {
   ClassifiedGeminiError,
 } from '../services/gemini';
 import { trackSpeakingResult } from '../services/analytics';
+import { UnifiedTtsPlayer } from '../services/ttsPlayer';
 import { MIC_DEVICE_STORAGE_KEY } from './MicCheckScreen';
 import { ApiErrorBanner } from './ApiErrorBanner';
 
 const LIVE_WAVE_MULTIPLIERS = [0.35, 0.6, 0.9, 1.0, 0.85, 0.55, 0.35];
+const TEACHER_AUDIO_WATCHDOG_MS = 6500;
 
 interface Props {
   words: Word[];
@@ -56,8 +58,11 @@ export function SpeakingScreen({
   const [connectionError, setConnectionError] = useState<ClassifiedGeminiError | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isWaitingForTeacher, setIsWaitingForTeacher] = useState(true);
   const [isGrading, setIsGrading] = useState(false);
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
+  const [isAudioBlocked, setIsAudioBlocked] = useState(false);
+  const [voiceFallbackNotice, setVoiceFallbackNotice] = useState<string | null>(null);
   const [lastHeardInfo, setLastHeardInfo] = useState<{
     word: string;
     letters: string;
@@ -114,6 +119,12 @@ export function SpeakingScreen({
   const nextPlayTimeRef = useRef<number>(0);
   const sourceNodesRef = useRef<AudioBufferSourceNode[]>([]);
   const gainNodeRef = useRef<GainNode | null>(null);
+  const fallbackTtsPlayerRef = useRef<UnifiedTtsPlayer | null>(null);
+  const volumeRef = useRef<number>(volume);
+  const teacherAudioWatchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const receivedAudioThisTurnRef = useRef<boolean>(false);
+  const expectedTeacherTextRef = useRef<string>('');
+  const fallbackTriggeredThisTurnRef = useRef<boolean>(false);
 
   const wordResultsRef = useRef<Map<string, LiveWordResult>>(new Map());
   const isFinishedRef = useRef<boolean>(false);
@@ -124,9 +135,11 @@ export function SpeakingScreen({
   const closingTurnCompleteRef = useRef<boolean>(false);
 
   useEffect(() => {
+    volumeRef.current = volume;
     if (gainNodeRef.current) {
       gainNodeRef.current.gain.value = volume / 100;
     }
+    fallbackTtsPlayerRef.current?.setVolume(volume);
   }, [volume]);
 
   const stopMicAndSession = useCallback((closeSessionImmediately = false) => {
@@ -278,6 +291,9 @@ export function SpeakingScreen({
     setLastHeardInfo(null);
     setActiveHint(null);
     setIsGrading(false);
+    setIsWaitingForTeacher(true);
+    setIsAudioBlocked(false);
+    setVoiceFallbackNotice(null);
     setIsConnecting(true);
     setDevLogs([]);
     teacherTurnBufRef.current = '';
@@ -285,8 +301,81 @@ export function SpeakingScreen({
     isSpeakingRef.current = false;
     isGradingRef.current = false;
     waitingForTeacherAudioRef.current = true;
+    receivedAudioThisTurnRef.current = false;
+    expectedTeacherTextRef.current = '';
+    fallbackTriggeredThisTurnRef.current = false;
     micUnlockAtRef.current = 0;
     resetLocalRecordingBuffers();
+
+    const fallbackPlayer = new UnifiedTtsPlayer();
+    fallbackPlayer.setVolume(volumeRef.current);
+    fallbackTtsPlayerRef.current = fallbackPlayer;
+
+    const clearTeacherAudioWatchdog = () => {
+      if (teacherAudioWatchdogRef.current) {
+        clearTimeout(teacherAudioWatchdogRef.current);
+        teacherAudioWatchdogRef.current = null;
+      }
+    };
+
+    const unlockMicAfterTeacher = () => {
+      waitingForTeacherAudioRef.current = false;
+      setIsWaitingForTeacher(false);
+      isSpeakingRef.current = false;
+      setIsSpeaking(false);
+      micUnlockAtRef.current = Date.now() + 350;
+      if (isFinishedRef.current) {
+        closingTurnCompleteRef.current = true;
+        if (sourceNodesRef.current.length === 0) {
+          closeSessionGracefullyAfterAudio();
+        }
+      }
+    };
+
+    const playFallbackTeacherVoice = (text: string, reason: 'silence' | 'leak') => {
+      if (!isActive || !text.trim() || fallbackTriggeredThisTurnRef.current) return;
+      fallbackTriggeredThisTurnRef.current = true;
+      clearTeacherAudioWatchdog();
+      setVoiceFallbackNotice(
+        reason === 'leak' ? t('speaking.leak_guard_notice') : t('speaking.voice_fallback_notice')
+      );
+
+      let startedPlaying = false;
+      void fallbackPlayer
+        .play({
+          text,
+          lang: i18n.language,
+          audioEngine: 'browser',
+          teacherStyle,
+          teacherVoice,
+          volume: volumeRef.current,
+          onPlayingChange: (playing) => {
+            if (!isActive) return;
+            if (playing) {
+              startedPlaying = true;
+              isSpeakingRef.current = true;
+              setIsSpeaking(true);
+              setIsWaitingForTeacher(false);
+            } else if (startedPlaying) {
+              unlockMicAfterTeacher();
+            }
+          },
+          onNoBrowserVoice: () => {
+            if (!isActive) return;
+            unlockMicAfterTeacher();
+          },
+        })
+        .then(() => {
+          if (!isActive) return;
+          if (!startedPlaying) {
+            unlockMicAfterTeacher();
+          }
+        })
+        .catch(() => {
+          if (!isActive) return;
+          unlockMicAfterTeacher();
+        });
+    };
 
     const mergeChunks = (chunks: Uint8Array[]): Uint8Array => {
       const totalBytes = chunks.reduce((acc, c) => acc + c.byteLength, 0);
@@ -323,7 +412,9 @@ export function SpeakingScreen({
         if (!isActive || isFinishedRef.current) return;
         console.error('Failed to grade student audio turn:', err);
         setTurnError(classifyGeminiError(err));
+        clearTeacherAudioWatchdog();
         waitingForTeacherAudioRef.current = false;
+        setIsWaitingForTeacher(false);
       }
     };
     submitCapturedAudioRef.current = () => {
@@ -331,6 +422,7 @@ export function SpeakingScreen({
     };
 
     const interruptAudioPlayback = () => {
+      fallbackTtsPlayerRef.current?.stop();
       sourceNodesRef.current.forEach((source) => {
         try {
           source.stop();
@@ -349,12 +441,31 @@ export function SpeakingScreen({
     const playAudioChunk = (base64Audio: string) => {
       const audioCtx = audioContextRef.current;
       if (!audioCtx || audioCtx.state === 'closed') return;
+
       if (audioCtx.state === 'suspended') {
-        audioCtx.resume().catch(() => {});
+        audioCtx
+          .resume()
+          .then(() => {
+            if (isActive && audioCtx.state === 'running') {
+              setIsAudioBlocked(false);
+            }
+          })
+          .catch(() => {
+            if (isActive) {
+              setIsAudioBlocked(true);
+            }
+          });
       }
 
-      isSpeakingRef.current = true;
-      setIsSpeaking(true);
+      const contextRunning = audioCtx.state === 'running';
+      if (contextRunning) {
+        setIsAudioBlocked(false);
+        isSpeakingRef.current = true;
+        setIsSpeaking(true);
+        setIsWaitingForTeacher(false);
+      } else {
+        setIsAudioBlocked(true);
+      }
       // Immediately clear any partial mic capture when teacher starts speaking
       if (isRecordingVoiceRef.current || recordedChunksRef.current.length > 0) {
         resetLocalRecordingBuffers();
@@ -534,8 +645,34 @@ export function SpeakingScreen({
           teacherStyle,
           i18n.language,
           {
+          onTeacherPromptSent: ({ text }) => {
+            if (!isActive) return;
+            clearTeacherAudioWatchdog();
+            fallbackTtsPlayerRef.current?.stop();
+            receivedAudioThisTurnRef.current = false;
+            fallbackTriggeredThisTurnRef.current = false;
+            expectedTeacherTextRef.current = text;
+            waitingForTeacherAudioRef.current = true;
+            setIsWaitingForTeacher(true);
+            teacherAudioWatchdogRef.current = setTimeout(() => {
+              if (!isActive || receivedAudioThisTurnRef.current) return;
+              if (waitingForTeacherAudioRef.current && expectedTeacherTextRef.current) {
+                console.warn('Gemini Live audio stalled; falling back to local TTS voice.');
+                playFallbackTeacherVoice(expectedTeacherTextRef.current, 'silence');
+              }
+            }, TEACHER_AUDIO_WATCHDOG_MS);
+          },
+          onAnswerLeakBlocked: ({ expectedText }) => {
+            if (!isActive) return;
+            clearTeacherAudioWatchdog();
+            interruptAudioPlayback();
+            playFallbackTeacherVoice(expectedText, 'leak');
+          },
           onAudioData: (base64Audio) => {
             if (!isActive) return;
+            receivedAudioThisTurnRef.current = true;
+            clearTeacherAudioWatchdog();
+            setVoiceFallbackNotice(null);
             playAudioChunk(base64Audio);
           },
           onInterrupted: () => {
@@ -548,12 +685,14 @@ export function SpeakingScreen({
             setIsGrading(grading);
             if (grading) {
               waitingForTeacherAudioRef.current = true;
+              setIsWaitingForTeacher(true);
               resetLocalRecordingBuffers();
             }
           },
           onSpeechGraded: (outcome: BlindGraderOutcome) => {
             if (!isActive) return;
             waitingForTeacherAudioRef.current = true;
+            setIsWaitingForTeacher(true);
             if (outcome.advancedWord) {
               setLastHeardInfo(null);
               setActiveHint(null);
@@ -623,14 +762,25 @@ export function SpeakingScreen({
           },
           onTurnComplete: () => {
             if (!isActive) return;
-            waitingForTeacherAudioRef.current = false;
-            if (sourceNodesRef.current.length === 0) {
-              micUnlockAtRef.current = Date.now() + 350;
-            }
-            if (isFinishedRef.current) {
-              closingTurnCompleteRef.current = true;
+            clearTeacherAudioWatchdog();
+            if (
+              !receivedAudioThisTurnRef.current &&
+              !fallbackTriggeredThisTurnRef.current &&
+              expectedTeacherTextRef.current &&
+              !isFinishedRef.current
+            ) {
+              playFallbackTeacherVoice(expectedTeacherTextRef.current, 'silence');
+            } else {
+              waitingForTeacherAudioRef.current = false;
+              setIsWaitingForTeacher(false);
               if (sourceNodesRef.current.length === 0) {
-                closeSessionGracefullyAfterAudio();
+                micUnlockAtRef.current = Date.now() + 350;
+              }
+              if (isFinishedRef.current) {
+                closingTurnCompleteRef.current = true;
+                if (sourceNodesRef.current.length === 0) {
+                  closeSessionGracefullyAfterAudio();
+                }
               }
             }
             if (!import.meta.env.DEV) return;
@@ -768,6 +918,7 @@ export function SpeakingScreen({
         });
 
         waitingForTeacherAudioRef.current = true;
+        setIsWaitingForTeacher(true);
         session.startOpening();
       } catch (error) {
         if (!isActive) return;
@@ -802,6 +953,9 @@ export function SpeakingScreen({
         clearTimeout(helperTimerRef.current);
         helperTimerRef.current = null;
       }
+      clearTeacherAudioWatchdog();
+      fallbackTtsPlayerRef.current?.dispose();
+      fallbackTtsPlayerRef.current = null;
       stopMicAndSession(true);
       if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
         audioContextRef.current.close().catch(() => {});
@@ -839,6 +993,7 @@ export function SpeakingScreen({
       setTurnError(null);
       resetLocalRecordingBuffers();
       waitingForTeacherAudioRef.current = true;
+      setIsWaitingForTeacher(true);
       if (action === 'skip') {
         setHelperNotice(t('speaking.helpers.sent_skip'));
         session.skipCurrentWord(t('speaking.word_needs_practice'));
@@ -1129,17 +1284,17 @@ export function SpeakingScreen({
         ) : (
           /* Active Live Turn-Taking Stage */
           <div className="card-edtech rounded-3xl p-5 sm:p-8 w-full flex flex-col items-center gap-5 sm:gap-6 text-center">
-            {/* Explicit Tri-State Status Pill: Teacher Speaking / Analyzing / Student Listening */}
+            {/* Explicit Multi-State Status Pill: Teacher Speaking / Preparing / Analyzing / Student Listening */}
             <div
               className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs sm:text-sm font-bold transition-colors ${
                 isGrading
                   ? 'bg-[#FFF4EC] text-[#9A3412] border border-[#FFD7B8]'
-                  : isSpeaking
+                  : isSpeaking || isWaitingForTeacher
                     ? 'bg-[#F2EFFF] text-[#3525CD] border border-[#DFD8FF]'
                     : 'bg-[#BEFFDC] text-[#003825] border border-[#8AEBB8]'
               }`}
             >
-              {isGrading ? (
+              {isGrading || (isWaitingForTeacher && !isSpeaking) ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : isSpeaking ? (
                 <Volume2 className="w-4 h-4" />
@@ -1153,27 +1308,71 @@ export function SpeakingScreen({
                     ? t('speaking.analyzing_speech')
                     : isSpeaking
                       ? t('speaking.ai_speaking')
-                      : isRecordingVoice
-                        ? t('speaking.recording_speech')
-                        : t('speaking.ai_listening')}
+                      : isWaitingForTeacher
+                        ? t('speaking.teacher_preparing')
+                        : isRecordingVoice
+                          ? t('speaking.recording_speech')
+                          : t('speaking.ai_listening')}
               </span>
             </div>
 
-            {/* Turn-Taking Center Orb: Indigo Speaker when Teacher speaks, Emerald Mic when Student speaks */}
+            {turnError && (
+              <div className="w-full max-w-lg text-left">
+                <ApiErrorBanner
+                  error={turnError}
+                  onOpenSettings={onOpenSettings}
+                  onDismiss={() => setTurnError(null)}
+                  compact
+                />
+              </div>
+            )}
+
+            {isAudioBlocked && (
+              <button
+                type="button"
+                data-testid="speaking-unblock-audio-btn"
+                onClick={async () => {
+                  const ctx = audioContextRef.current;
+                  if (ctx && ctx.state === 'suspended') {
+                    await ctx.resume().catch(() => {});
+                  }
+                  setIsAudioBlocked(false);
+                  if (!isSpeakingRef.current && sessionRef.current) {
+                    sessionRef.current.requestRepeat();
+                  }
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#3525CD] hover:bg-[#2A1CB3] text-white text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer"
+              >
+                <Volume2 className="w-4 h-4" />
+                <span>{t('speaking.audio_blocked_btn')}</span>
+              </button>
+            )}
+
+            {voiceFallbackNotice && (
+              <div
+                role="status"
+                data-testid="speaking-voice-fallback-notice"
+                className="w-full max-w-lg px-3.5 py-2 rounded-xl bg-[#FFF4EC] border border-[#FFD7B8] text-[#6E3900] text-xs font-semibold text-center"
+              >
+                {voiceFallbackNotice}
+              </div>
+            )}
+
+            {/* Turn-Taking Center Orb: Indigo Speaker when Teacher speaks/prepares, Emerald Mic when Student speaks */}
             <div className="relative flex flex-col items-center gap-3">
               <div className="relative">
                 <motion.div
                   animate={{
-                    scale: isSpeaking ? [1, 1.07, 1] : [1, 1.05, 1],
+                    scale: isSpeaking || isWaitingForTeacher ? [1, 1.07, 1] : [1, 1.05, 1],
                   }}
-                  transition={{ repeat: Infinity, duration: isSpeaking ? 1.4 : 1.8 }}
+                  transition={{ repeat: Infinity, duration: isSpeaking || isWaitingForTeacher ? 1.4 : 1.8 }}
                   className={`w-28 h-28 sm:w-32 sm:h-32 rounded-full flex items-center justify-center border-4 z-10 relative transition-colors ${
-                    isSpeaking
+                    isSpeaking || isWaitingForTeacher
                       ? 'bg-gradient-to-br from-[#4F46E5] to-[#3525CD] border-[#DFD8FF] shadow-[0_0_32px_rgba(53,37,205,0.28)]'
                       : 'bg-gradient-to-br from-[#059669] to-[#006E4C] border-[#BEFFDC] shadow-[0_0_32px_rgba(0,110,76,0.28)]'
                   }`}
                 >
-                  {isSpeaking ? (
+                  {isSpeaking || isWaitingForTeacher ? (
                     <Volume2 className="w-12 h-12 sm:w-14 sm:h-14 text-white" />
                   ) : (
                     <Mic className="w-12 h-12 sm:w-14 sm:h-14 text-white" />
@@ -1183,14 +1382,14 @@ export function SpeakingScreen({
                 <motion.div
                   animate={{ scale: [1, 1.45], opacity: [0.4, 0] }}
                   transition={{ repeat: Infinity, duration: 1.6 }}
-                  className={`absolute inset-0 rounded-full -z-10 ${isSpeaking ? 'bg-[#4F46E5]' : 'bg-[#059669]'}`}
+                  className={`absolute inset-0 rounded-full -z-10 ${isSpeaking || isWaitingForTeacher ? 'bg-[#4F46E5]' : 'bg-[#059669]'}`}
                 />
               </div>
 
               {/* Waveform: animated when Teacher speaks, live real-time mic meter when Student speaks */}
               <div className="flex gap-1.5 h-7 items-center" aria-hidden="true">
                 {LIVE_WAVE_MULTIPLIERS.map((mult, idx) =>
-                  isSpeaking ? (
+                  isSpeaking || isWaitingForTeacher ? (
                     <motion.div
                       key={idx}
                       animate={{ height: ['25%', '100%', '25%'] }}
@@ -1211,7 +1410,11 @@ export function SpeakingScreen({
 
               <h3
                 className={`font-display text-xl sm:text-2xl font-extrabold ${
-                  isGrading ? 'text-[#B45309]' : isSpeaking ? 'text-[#3525CD]' : 'text-[#006E4C]'
+                  isGrading
+                    ? 'text-[#B45309]'
+                    : isSpeaking || isWaitingForTeacher
+                      ? 'text-[#3525CD]'
+                      : 'text-[#006E4C]'
                 }`}
               >
                 {allWordsDone
@@ -1220,11 +1423,13 @@ export function SpeakingScreen({
                     ? t('speaking.analyzing_speech')
                     : isSpeaking
                       ? t('speaking.teacher_turn')
-                      : t('speaking.your_turn')}
+                      : isWaitingForTeacher
+                        ? t('speaking.teacher_preparing')
+                        : t('speaking.your_turn')}
               </h3>
 
               {/* Optional manual instant-submit button while actively recording */}
-              {isRecordingVoice && !isSpeaking && !isGrading && !allWordsDone && (
+              {isRecordingVoice && !isSpeaking && !isWaitingForTeacher && !isGrading && !allWordsDone && (
                 <button
                   type="button"
                   onClick={() => submitCapturedAudioRef.current()}
@@ -1234,12 +1439,6 @@ export function SpeakingScreen({
                 </button>
               )}
             </div>
-
-            {turnError && (
-              <div className="w-full max-w-lg text-left">
-                <ApiErrorBanner error={turnError} onOpenSettings={onOpenSettings} compact />
-              </div>
-            )}
 
             {/* Scannable In-Stage Prompt Helper Card */}
             {currentUntestedWord && !allWordsDone && (

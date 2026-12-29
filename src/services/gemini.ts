@@ -31,6 +31,7 @@ import {
   BlindGraderOutcome,
   HintSnapshot,
   analyzeIncompleteSpellingInTranscript,
+  detectAnswerLeakInOutput,
   detectUnambiguousPartialSpellingInTranscript,
   isPronunciationMatch,
 } from "./liveGrader";
@@ -38,6 +39,7 @@ import {
 export {
   LiveWordStateMachine,
   analyzeIncompleteSpellingInTranscript,
+  detectAnswerLeakInOutput,
   detectUnambiguousPartialSpellingInTranscript,
   isPronunciationMatch,
 };
@@ -1670,6 +1672,12 @@ export interface LiveSpeakingCallbacks {
   onInterrupted: () => void;
   onWordResult: (result: LiveWordResult, completedCount: number, totalCount: number) => void;
   onTestFinished: (score: number, feedback: string) => void;
+  onTeacherPromptSent?: (info: { text: string; targetWord: string | null }) => void;
+  onAnswerLeakBlocked?: (info: {
+    expectedText: string;
+    leakedTranscript: string;
+    targetWord: string;
+  }) => void;
   onSpeechGraded?: (outcome: BlindGraderOutcome) => void;
   onGradingStateChange?: (isGrading: boolean) => void;
   onOutputTranscript?: (text: string) => void;
@@ -1912,195 +1920,286 @@ export async function startLiveSpeakingSession(
   // DECOUPLED READ-ONLY LIVE VOICE ARCHITECTURE:
   // - Listening/Transcription is handled by stateless `transcribeStudentSpeakingTurn` (zero LLM spelling hallucination, zero mic echo).
   // - Grading & Progress are 100% deterministic in `LiveWordStateMachine`.
-  // - Gemini Live acts STRICTLY as a low-latency verbatim voice broadcaster with ZERO tools and ZERO mic audio input!
-  //   (Eliminates stray "太棒了" chatter, echo cutoffs, and duplicate finishTest closing repeats.)
-  const systemInstruction = `You are the voice synthesizer of "Teacher Gemini", speaking strictly in ${langName}.
+  // - Gemini Live acts STRICTLY as a low-latency verbatim voice announcer with ZERO tools and ZERO mic audio input.
+  const systemInstruction = `You are a strictly read-only text-to-speech voice announcer for an English vocabulary exam conducted in ${langName}.
+You are NOT a conversational AI assistant and NOT the student taking the exam.
 
-STRICT VERBATIM BROADCASTER RULES:
-1. Whenever you receive a message starting with "SAY:", read ONLY the exact sentence after "SAY:" aloud naturally in ${langName}. Never pronounce the prefix "SAY:".
-2. NEVER add greetings, praise ("太棒了", "Great job"), extra sentences, XML tags, commentary, or extra English letters beyond what is written after "SAY:".
-3. NEVER repeat anything from a previous turn.
-4. Once you finish reading that exact sentence, stop speaking immediately and stay silent until the next "SAY:" message arrives.
-5. NEVER switch languages away from ${langName} (except for English words/letters explicitly written after "SAY:").
+STRICT VERBATIM ANNOUNCER RULES:
+1. Every message you receive contains a script wrapped between [READ_ALOUD_ONLY] and [/READ_ALOUD_ONLY].
+2. Read ONLY the exact words inside [READ_ALOUD_ONLY]...[/READ_ALOUD_ONLY] aloud naturally in ${langName}. NEVER pronounce the tags [READ_ALOUD_ONLY] or [/READ_ALOUD_ONLY].
+3. CRITICAL ANTI-LEAK RULE: The script asks a student to translate, pronounce, or spell an English word. You MUST NEVER answer that question yourself! NEVER translate the cue word into English, NEVER say the English answer word, and NEVER spell out any English letters that are not explicitly written inside [READ_ALOUD_ONLY]...[/READ_ALOUD_ONLY].
+4. NEVER add greetings, praise ("太棒了", "Great job"), extra sentences, XML tags, commentary, or explanations beyond what is written inside the tags.
+5. NEVER repeat anything from a previous turn.
+6. Once you finish reading the last word inside the tags, stop speaking immediately and remain silent until the next message arrives.
+7. NEVER switch languages away from ${langName} (except for English words/letters explicitly written inside the tags).
 
 ${stylePrompt}`;
 
-  try {
-    const sessionPromise = getAI().live.connect({
-      model: resolvedLiveModel,
-      callbacks: {
-        onopen: () => {
-          setLiveActivityState(true, resolvedLiveModel);
-          console.log(`Live voice broadcaster opened with model: ${resolvedLiveModel}`);
-        },
-        onmessage: (message: LiveServerMessage) => {
-          const parts = message.serverContent?.modelTurn?.parts;
-          if (parts && parts.length > 0) {
-            for (const part of parts) {
-              const base64Audio = part.inlineData?.data;
-              if (base64Audio) {
-                pulseLiveActivity();
-                callbacks.onAudioData(base64Audio);
+  let currentExpectedSpeakText = "";
+  let currentProtectedTargetWord: string | null = null;
+  let currentTurnOutputTranscript = "";
+  let turnLeakBlocked = false;
+
+  const liveCandidates: string[] = [];
+  const seenLive = new Set<string>();
+  const pushLive = (m?: string) => {
+    if (m && !seenLive.has(m)) {
+      seenLive.add(m);
+      liveCandidates.push(m);
+    }
+  };
+  pushLive(resolvedLiveModel);
+  if (userLiveModelPreference === AUTO_MODEL) {
+    for (const m of modelListCache?.result.live || []) pushLive(m);
+    for (const m of FALLBACK_LIVE_MODELS) pushLive(m);
+  }
+
+  let rawSession: Session | null = null;
+  let activeLiveModel = liveCandidates[0] || resolvedLiveModel;
+  let lastConnectError: any = null;
+
+  for (const candidateModel of liveCandidates.slice(0, 3)) {
+    activeLiveModel = candidateModel;
+    try {
+      rawSession = await getAI().live.connect({
+        model: candidateModel,
+        callbacks: {
+          onopen: () => {
+            setLiveActivityState(true, candidateModel);
+            console.log(`Live voice announcer opened with model: ${candidateModel}`);
+          },
+          onmessage: (message: LiveServerMessage) => {
+            const transcriptChunk = message.serverContent?.outputTranscription?.text;
+            if (transcriptChunk) {
+              currentTurnOutputTranscript += transcriptChunk;
+              callbacks.onOutputTranscript?.(transcriptChunk);
+
+              if (
+                !turnLeakBlocked &&
+                currentProtectedTargetWord &&
+                detectAnswerLeakInOutput(
+                  currentTurnOutputTranscript,
+                  currentProtectedTargetWord,
+                  currentExpectedSpeakText
+                )
+              ) {
+                turnLeakBlocked = true;
+                console.warn(
+                  `Blocked Live model answer leak for "${currentProtectedTargetWord}":`,
+                  currentTurnOutputTranscript
+                );
+                callbacks.onInterrupted();
+                callbacks.onAnswerLeakBlocked?.({
+                  expectedText: currentExpectedSpeakText,
+                  leakedTranscript: currentTurnOutputTranscript,
+                  targetWord: currentProtectedTargetWord,
+                });
+                return;
               }
             }
-          }
 
-          if (message.serverContent?.outputTranscription?.text) {
-            callbacks.onOutputTranscript?.(message.serverContent.outputTranscription.text);
-          }
+            if (!turnLeakBlocked) {
+              const parts = message.serverContent?.modelTurn?.parts;
+              if (parts && parts.length > 0) {
+                for (const part of parts) {
+                  const base64Audio = part.inlineData?.data;
+                  if (base64Audio) {
+                    pulseLiveActivity();
+                    callbacks.onAudioData(base64Audio);
+                  }
+                }
+              }
+            }
 
-          if (message.serverContent?.turnComplete) {
-            callbacks.onTurnComplete?.();
-          }
+            if (message.serverContent?.turnComplete) {
+              const wasLeakBlocked = turnLeakBlocked;
+              turnLeakBlocked = false;
+              currentTurnOutputTranscript = "";
+              if (!wasLeakBlocked) {
+                callbacks.onTurnComplete?.();
+              }
+            }
 
-          if (message.serverContent?.interrupted) {
-            callbacks.onInterrupted();
-          }
-        },
-        onclose: (event) => {
-          setLiveActivityState(false);
-          console.log("Live session closed", {
-            code: event?.code,
-            reason: event?.reason,
-            wasClean: event?.wasClean,
-          });
-          callbacks.onClose?.(event);
-        },
-        onerror: (error) => {
-          setLiveActivityState(false);
-          logApiError("Gemini", "startLiveSpeakingSession::onerror", error, {
-            wordsCount: words.length,
-            model: resolvedLiveModel,
-          });
-          console.error("Live session error:", error);
-          callbacks.onError?.(error);
-        },
-      },
-      config: {
-        responseModalities: [Modality.AUDIO],
-        outputAudioTranscription: {},
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName: getVoiceConfig(teacherStyle, teacherVoice).voiceName },
+            if (message.serverContent?.interrupted) {
+              callbacks.onInterrupted();
+            }
+          },
+          onclose: (event) => {
+            setLiveActivityState(false);
+            console.log("Live session closed", {
+              code: event?.code,
+              reason: event?.reason,
+              wasClean: event?.wasClean,
+            });
+            callbacks.onClose?.(event);
+          },
+          onerror: (error) => {
+            setLiveActivityState(false);
+            logApiError("Gemini", "startLiveSpeakingSession::onerror", error, {
+              wordsCount: words.length,
+              model: candidateModel,
+            });
+            console.error("Live session error:", error);
+            callbacks.onError?.(error);
           },
         },
-        systemInstruction,
-      },
-    });
-
-    const rawSession = await sessionPromise;
-
-    const speakVerbatim = (textToSpeak: string) => {
-      pulseLiveActivity();
-      rawSession.sendRealtimeInput({
-        text: `SAY: ${textToSpeak}`,
+        config: {
+          responseModalities: [Modality.AUDIO],
+          outputAudioTranscription: {},
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: getVoiceConfig(teacherStyle, teacherVoice).voiceName },
+            },
+          },
+          systemInstruction,
+        },
       });
-    };
 
-    const handle: LiveSpeakingSessionHandle = {
-      sendRealtimeInput: (params) => rawSession.sendRealtimeInput(params),
-      sendClientContent: (params) => rawSession.sendClientContent(params),
-      sendToolResponse: (params) => rawSession.sendToolResponse(params),
-      close: () => {
-        setLiveActivityState(false);
-        rawSession.close();
-      },
-      getCurrentWord: () => stateMachine.getCurrentWord(),
-      startOpening: () => {
-        if (openingSent) return;
-        openingSent = true;
-        speakVerbatim(stateMachine.getOpeningSpeakText());
-      },
-      submitAudioTurn: async (pcm16Bytes: Uint8Array, sampleRate = 16000) => {
-        if (isGradingTurn || finishTriggered || pcm16Bytes.byteLength < 3200) {
-          return null;
+      resolvedLiveModel = candidateModel;
+      break;
+    } catch (error) {
+      lastConnectError = error;
+      if (isInvalidApiKeyError(error)) {
+        logApiError("Gemini", "startLiveSpeakingSession", error, {
+          wordsCount: words.length,
+          model: candidateModel,
+        });
+        throw error;
+      }
+      console.warn(
+        `Live model "${candidateModel}" failed to connect (${(error as any)?.status || (error as any)?.message || "error"}), trying next...`
+      );
+    }
+  }
+
+  if (!rawSession) {
+    logApiError("Gemini", "startLiveSpeakingSession", lastConnectError, {
+      wordsCount: words.length,
+      model: activeLiveModel,
+    });
+    throw lastConnectError || new Error("Live speaking session connection failed");
+  }
+
+  const activeSession = rawSession;
+
+  const speakVerbatim = (textToSpeak: string) => {
+    currentExpectedSpeakText = textToSpeak;
+    currentProtectedTargetWord = stateMachine.getCurrentWord()?.word || null;
+    currentTurnOutputTranscript = "";
+    turnLeakBlocked = false;
+    callbacks.onTeacherPromptSent?.({
+      text: textToSpeak,
+      targetWord: currentProtectedTargetWord,
+    });
+    pulseLiveActivity();
+    activeSession.sendClientContent({
+      turns: [
+        {
+          role: "user",
+          parts: [{ text: `[READ_ALOUD_ONLY]\n${textToSpeak}\n[/READ_ALOUD_ONLY]` }],
+        },
+      ],
+      turnComplete: true,
+    });
+  };
+
+  const handle: LiveSpeakingSessionHandle = {
+    sendRealtimeInput: (params) => activeSession.sendRealtimeInput(params),
+    sendClientContent: (params) => activeSession.sendClientContent(params),
+    sendToolResponse: (params) => activeSession.sendToolResponse(params),
+    close: () => {
+      setLiveActivityState(false);
+      activeSession.close();
+    },
+    getCurrentWord: () => stateMachine.getCurrentWord(),
+    startOpening: () => {
+      if (openingSent) return;
+      openingSent = true;
+      speakVerbatim(stateMachine.getOpeningSpeakText());
+    },
+    submitAudioTurn: async (pcm16Bytes: Uint8Array, sampleRate = 16000) => {
+      if (isGradingTurn || finishTriggered || pcm16Bytes.byteLength < 3200) {
+        return null;
+      }
+      isGradingTurn = true;
+      callbacks.onGradingStateChange?.(true);
+
+      try {
+        const transcribed = await transcribeStudentSpeakingTurn(pcm16Bytes, lang, sampleRate);
+        const joinedLetters = transcribed.heardLetters.join("-");
+        const transcriptLine = [transcribed.heardWord, joinedLetters].filter(Boolean).join(" · ");
+        if (transcriptLine) {
+          callbacks.onInputTranscript?.(transcriptLine);
         }
-        isGradingTurn = true;
-        callbacks.onGradingStateChange?.(true);
 
-        try {
-          const transcribed = await transcribeStudentSpeakingTurn(pcm16Bytes, lang, sampleRate);
-          const joinedLetters = transcribed.heardLetters.join("-");
-          const transcriptLine = [transcribed.heardWord, joinedLetters].filter(Boolean).join(" · ");
-          if (transcriptLine) {
-            callbacks.onInputTranscript?.(transcriptLine);
-          }
+        const outcome = stateMachine.submitStudentSpeech({
+          heardWord: transcribed.heardWord,
+          heardLetters: joinedLetters,
+          studentIntent: transcribed.studentIntent,
+        });
 
-          const outcome = stateMachine.submitStudentSpeech({
-            heardWord: transcribed.heardWord,
-            heardLetters: joinedLetters,
-            studentIntent: transcribed.studentIntent,
-          });
+        callbacks.onSpeechGraded?.(outcome);
 
-          callbacks.onSpeechGraded?.(outcome);
-
-          if (outcome.advancedWord && outcome.recordedResult) {
-            callbacks.onWordResult(
-              outcome.recordedResult,
-              outcome.completedCount,
-              outcome.totalCount
-            );
-          }
-
-          // Speak the exact verdict / next-question / closing message ONCE!
-          speakVerbatim(outcome.speakText);
-
-          // If all words are complete, trigger finish immediately while the SINGLE closing line plays out!
-          if (outcome.allCompleted && !finishTriggered) {
-            finishTriggered = true;
-            callbacks.onTestFinished(outcome.averageScore, outcome.speakText);
-          }
-
-          return outcome;
-        } finally {
-          isGradingTurn = false;
-          callbacks.onGradingStateChange?.(false);
-        }
-      },
-      requestRepeat: () => {
-        if (finishTriggered) return;
-        speakVerbatim(stateMachine.getRepeatSpeakText());
-      },
-      requestHint: () => {
-        if (finishTriggered) return null;
-        const { speakText, hint } = stateMachine.getHintInfo();
-        speakVerbatim(speakText);
-        return hint;
-      },
-      skipCurrentWord: (feedback?: string) => {
-        if (finishTriggered) return null;
-        const skippedOutcome = stateMachine.skipCurrentWord(feedback || "Skipped");
-        if (!skippedOutcome) return null;
-
-        callbacks.onSpeechGraded?.(skippedOutcome);
-
-        if (skippedOutcome.recordedResult) {
+        if (outcome.advancedWord && outcome.recordedResult) {
           callbacks.onWordResult(
-            skippedOutcome.recordedResult,
-            skippedOutcome.completedCount,
-            skippedOutcome.totalCount
+            outcome.recordedResult,
+            outcome.completedCount,
+            outcome.totalCount
           );
         }
 
-        speakVerbatim(skippedOutcome.speakText);
+        // Speak the exact verdict / next-question / closing message ONCE!
+        speakVerbatim(outcome.speakText);
 
-        if (skippedOutcome.allCompleted && !finishTriggered) {
+        // If all words are complete, trigger finish immediately while the SINGLE closing line plays out!
+        if (outcome.allCompleted && !finishTriggered) {
           finishTriggered = true;
-          callbacks.onTestFinished(skippedOutcome.averageScore, skippedOutcome.speakText);
+          callbacks.onTestFinished(outcome.averageScore, outcome.speakText);
         }
 
-        return skippedOutcome;
-      },
-    };
+        return outcome;
+      } finally {
+        isGradingTurn = false;
+        callbacks.onGradingStateChange?.(false);
+      }
+    },
+    requestRepeat: () => {
+      if (finishTriggered) return;
+      speakVerbatim(stateMachine.getRepeatSpeakText());
+    },
+    requestHint: () => {
+      if (finishTriggered) return null;
+      const { speakText, hint } = stateMachine.getHintInfo();
+      speakVerbatim(speakText);
+      return hint;
+    },
+    skipCurrentWord: (feedback?: string) => {
+      if (finishTriggered) return null;
+      const skippedOutcome = stateMachine.skipCurrentWord(feedback || "Skipped");
+      if (!skippedOutcome) return null;
 
-    return handle;
-  } catch (error) {
-    logApiError("Gemini", "startLiveSpeakingSession", error, {
-      wordsCount: words.length,
-      model: resolvedLiveModel,
-    });
-    throw error;
-  }
+      callbacks.onSpeechGraded?.(skippedOutcome);
+
+      if (skippedOutcome.recordedResult) {
+        callbacks.onWordResult(
+          skippedOutcome.recordedResult,
+          skippedOutcome.completedCount,
+          skippedOutcome.totalCount
+        );
+      }
+
+      speakVerbatim(skippedOutcome.speakText);
+
+      if (skippedOutcome.allCompleted && !finishTriggered) {
+        finishTriggered = true;
+        callbacks.onTestFinished(skippedOutcome.averageScore, skippedOutcome.speakText);
+      }
+
+      return skippedOutcome;
+    },
+  };
+
+  return handle;
 }
 
 export async function evaluatePronunciation(

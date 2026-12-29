@@ -176,7 +176,11 @@
     "recording_speech": "收音中，講完停頓一下或點下方送出...",
     "done_speaking_btn": "說完了，送出檢查",
     "heard_prefix": "剛才聽到：",
-    "hint_example_label": "例句線索"
+    "hint_example_label": "例句線索",
+    "teacher_preparing": "老師正在準備發聲...",
+    "voice_fallback_notice": "即時語音暫時無聲，已自動改用系統語音朗讀題目。",
+    "audio_blocked_btn": "點此開啟老師聲音",
+    "leak_guard_notice": "偵測到即時語音異常，已自動重播題目。"
   },
   "written": {
     "title": "筆試測驗",

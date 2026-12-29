@@ -343,6 +343,52 @@ export function buildBlankedExampleSentence(exampleSentence: string, targetWord:
 }
 
 /**
+ * Detects if the Gemini Live voice model accidentally answered the exam question
+ * (by speaking the secret English target word or spelling it out aloud) when the
+ * deterministic `allowedSpeakText` did NOT intend to reveal that word.
+ */
+export function detectAnswerLeakInOutput(
+  outputText: string,
+  targetWord: string,
+  allowedSpeakText: string
+): boolean {
+  const rawOutput = (outputText || "").trim();
+  const target = (targetWord || "").trim();
+  if (!rawOutput || !target) return false;
+
+  const normalizedTarget = normalizeEnglishLetters(target);
+  if (normalizedTarget.length < 2) return false;
+
+  const escapedTarget = target
+    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    .replace(/\s+/g, "\\s+");
+  const targetWordRegex = new RegExp(`(?:^|[^a-zA-Z])${escapedTarget}(?:$|[^a-zA-Z])`, "i");
+
+  // If allowedSpeakText intentionally includes this target word (e.g. skip/reveal or cognate cue), do not flag.
+  if (targetWordRegex.test(allowedSpeakText || "")) {
+    return false;
+  }
+
+  // 1. Direct target word leak in output transcription
+  if (targetWordRegex.test(rawOutput)) {
+    return true;
+  }
+
+  // 2. Spelled-out full-word letter leak (e.g., "A-P-P-L-E" or "a p p l e")
+  if (normalizedTarget.length >= 3) {
+    const spelledRegex = new RegExp(
+      `(?:^|[^a-zA-Z])${normalizedTarget.split("").join("[\\s\\-.,·、]+")}(?:$|[^a-zA-Z])`,
+      "i"
+    );
+    if (spelledRegex.test(rawOutput) && !spelledRegex.test(allowedSpeakText || "")) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
  * Builds progressive masked letter display for speaking hints without ever revealing the full word:
  * - Level 0: all underscores ("_ _ _ _ _ _ _")
  * - Level 1: first letter ("L _ _ _ _ _ _")

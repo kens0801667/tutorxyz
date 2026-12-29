@@ -11,6 +11,7 @@ import {
   RotateCcw,
   ArrowRight,
   Info,
+  Loader2,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Word } from '../types';
@@ -35,6 +36,8 @@ interface Props {
   onHistoryStart: (words: Word[], topic: string, level: string) => void;
   initialDraft?: SetupDraft | null;
   apiError?: ClassifiedGeminiError | null;
+  isGenerating?: boolean;
+  onCancelGeneration?: () => void;
   onClearApiError?: () => void;
   onOpenSettings?: () => void;
 }
@@ -44,6 +47,8 @@ export function SetupScreen({
   onHistoryStart,
   initialDraft,
   apiError = null,
+  isGenerating = false,
+  onCancelGeneration,
   onClearApiError,
   onOpenSettings,
 }: Props) {
@@ -74,7 +79,14 @@ export function SetupScreen({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const errorBannerRef = useRef<HTMLDivElement>(null);
   const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    if (apiError && errorBannerRef.current) {
+      errorBannerRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [apiError]);
 
   useEffect(() => {
     setTopic((prev) => localizeDefaultTopic(prev, i18n.language));
@@ -230,11 +242,13 @@ export function SetupScreen({
 
         {/* Inline API Error / Quota Attribution Banner */}
         {apiError && (
-          <ApiErrorBanner
-            error={apiError}
-            onDismiss={onClearApiError}
-            onOpenSettings={onOpenSettings}
-          />
+          <div ref={errorBannerRef}>
+            <ApiErrorBanner
+              error={apiError}
+              onDismiss={onClearApiError}
+              onOpenSettings={onOpenSettings}
+            />
+          </div>
         )}
 
         {/* 7-Language Safe 4-Mode Selector (2x2 on mobile, 4-col on desktop) */}
@@ -248,12 +262,13 @@ export function SetupScreen({
                 data-testid={`setup-tab-${id}`}
                 aria-selected={active}
                 aria-pressed={active}
+                disabled={isGenerating}
                 key={id}
                 onClick={() => {
                   setInputMode(id);
                   trackEvent('setup_tab_selected', { input_mode: id });
                 }}
-                className={`p-3 sm:px-3.5 sm:py-3 rounded-2xl border-2 font-bold text-xs sm:text-sm transition-all flex items-center justify-center gap-2 text-center leading-snug min-h-[48px] cursor-pointer ${
+                className={`p-3 sm:px-3.5 sm:py-3 rounded-2xl border-2 font-bold text-xs sm:text-sm transition-all flex items-center justify-center gap-2 text-center leading-snug min-h-[48px] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                   active
                     ? 'border-[#4F46E5] bg-[#F2EFFF] text-[#3525CD] shadow-sm'
                     : 'border-[#E3E0F4] bg-[#FCF8FF] text-[#464555] hover:border-[#C7C4D8] hover:bg-white'
@@ -474,12 +489,31 @@ export function SetupScreen({
               type="button"
               data-testid="setup-start-btn"
               onClick={handleStart}
-              disabled={isStartDisabled}
+              disabled={isStartDisabled || isGenerating}
               className="btn-tactile-primary w-full py-4 px-6 rounded-2xl text-lg sm:text-xl font-bold disabled:opacity-45 disabled:cursor-not-allowed flex items-center justify-center gap-2.5 cursor-pointer"
             >
-              <span>{t('setup.start_button')}</span>
-              <ArrowRight className="w-5 h-5" />
+              {isGenerating ? (
+                <>
+                  <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                  <span>{t(`setup.loading.${inputMode}`)}</span>
+                </>
+              ) : (
+                <>
+                  <span>{t('setup.start_button')}</span>
+                  <ArrowRight className="w-5 h-5" />
+                </>
+              )}
             </button>
+            {isGenerating && onCancelGeneration && (
+              <button
+                type="button"
+                data-testid="setup-cancel-generation-btn"
+                onClick={onCancelGeneration}
+                className="btn-tactile-outline w-full py-2.5 px-4 rounded-xl text-sm font-bold cursor-pointer"
+              >
+                {t('settings.cancel')}
+              </button>
+            )}
           </div>
         )}
       </div>

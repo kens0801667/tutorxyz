@@ -176,7 +176,11 @@
     "recording_speech": "收音中，说完停顿一下或点击下方提交...",
     "done_speaking_btn": "说完了，提交检查",
     "heard_prefix": "刚才听到：",
-    "hint_example_label": "例句线索"
+    "hint_example_label": "例句线索",
+    "teacher_preparing": "老师正在准备发声...",
+    "voice_fallback_notice": "实时语音暂时无声，已自动改用系统语音朗读题目。",
+    "audio_blocked_btn": "点此开启老师声音",
+    "leak_guard_notice": "检测到实时语音异常，已自动重播题目。"
   },
   "written": {
     "title": "笔试测验",

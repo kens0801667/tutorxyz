@@ -414,11 +414,25 @@ const E2E_HARNESS_PRELOAD_SCRIPT = `(() => {
         parsed.clientContent?.turns?.[0]?.parts?.[0]?.text ||
         '';
       if (txt) {
-        state.liveMessagesSent.push(txt);
+        const cleanTxt = txt
+          .replace(/^SAY:\\s*/, '')
+          .replace(/^\\[READ_ALOUD_ONLY\\]\\s*/, '')
+          .replace(/\\s*\\[\\/READ_ALOUD_ONLY\\]$/, '');
+        state.liveMessagesSent.push(cleanTxt);
         setTimeout(() => {
           this._emitServerJson({
             serverContent: {
-              outputTranscription: { text: txt.replace(/^SAY:\\s*/, '') },
+              modelTurn: {
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType: 'audio/pcm;rate=24000',
+                      data: SILENT_PCM_BASE64,
+                    },
+                  },
+                ],
+              },
+              outputTranscription: { text: cleanTxt },
               turnComplete: true,
             },
           });
@@ -1136,13 +1150,17 @@ async function main() {
       JSON.stringify(topicTabRes)
     );
 
-    // E2E-13: Topic tab API error (429 quota) -> returns to SetupScreen, displays ApiErrorBanner & preserves draft
+    // E2E-13: Topic tab API error (429 quota) -> stays cleanly on SetupScreen (no kick-back flash), displays ApiErrorBanner & preserves draft
     allowExpectedErrorLogs = true;
     const topicErrRes = await cdp.eval(`(async () => {
       window.__e2e.setInput('[data-testid="setup-topic-input"]', 'Draft Preserved Topic');
       window.__e2eMock.failGenerate = 'quota';
       window.__e2e.click('[data-testid="setup-start-btn"]');
+      let flashedToMicCheck = false;
       for (let i = 0; i < 60; i++) {
+        if (document.querySelector('[data-testid="mic-continue-btn"]')) {
+          flashedToMicCheck = true;
+        }
         if (document.querySelector('[data-testid="api-error-banner"]')) break;
         await new Promise(r => setTimeout(r, 100));
       }
@@ -1155,13 +1173,14 @@ async function main() {
         await new Promise(r => setTimeout(r, 80));
       }
       const dismissed = !document.querySelector('[data-testid="api-error-banner"]');
-      return { hasBanner, preservedTopic, hasSettingsBtn, dismissed };
+      return { flashedToMicCheck, hasBanner, preservedTopic, hasSettingsBtn, dismissed };
     })()`);
     allowExpectedErrorLogs = false;
     assertCheck(
       'E2E-13',
-      'Topic generation 429 error returns to Setup with ApiErrorBanner, draft preserved & dismissible',
-      topicErrRes.hasBanner &&
+      'Topic generation 429 error stays on Setup (no MicCheck flash) with ApiErrorBanner, draft preserved & dismissible',
+      !topicErrRes.flashedToMicCheck &&
+        topicErrRes.hasBanner &&
         topicErrRes.preservedTopic === 'Draft Preserved Topic' &&
         topicErrRes.hasSettingsBtn &&
         topicErrRes.dismissed,
@@ -1313,7 +1332,7 @@ async function main() {
     // =========================================================================
     // GROUP D: Mic Check Screen (Cancel during generation + Error/Retry + Device Select)
     // =========================================================================
-    // E2E-17: Slow generation -> MicCheck shows disabled Continue + clickable Cancel -> returns to Setup
+    // E2E-17: Slow generation -> stays inline on SetupScreen with disabled Start + Cancel button -> aborts cleanly
     const micCancelRes = await cdp.eval(`(async () => {
       window.__e2e.click('[data-testid="setup-tab-topic"]');
       await new Promise(r => setTimeout(r, 100));
@@ -1321,23 +1340,29 @@ async function main() {
       window.__e2eMock.delayGenerateMs = 5000;
       window.__e2e.click('[data-testid="setup-start-btn"]');
       for (let i = 0; i < 20; i++) {
-        if (document.querySelector('[data-testid="mic-cancel-btn"]')) break;
+        if (document.querySelector('[data-testid="setup-cancel-generation-btn"]')) break;
         await new Promise(r => setTimeout(r, 80));
       }
-      const cancelVisible = Boolean(document.querySelector('[data-testid="mic-cancel-btn"]'));
-      const continueDisabled = Boolean(document.querySelector('[data-testid="mic-continue-btn"]')?.disabled);
-      window.__e2e.click('[data-testid="mic-cancel-btn"]');
+      const cancelVisible = Boolean(document.querySelector('[data-testid="setup-cancel-generation-btn"]'));
+      const startDisabled = Boolean(document.querySelector('[data-testid="setup-start-btn"]')?.disabled);
+      const stayedOnSetup = !document.querySelector('[data-testid="mic-continue-btn"]');
+      window.__e2e.click('[data-testid="setup-cancel-generation-btn"]');
       for (let i = 0; i < 20; i++) {
-        if (document.querySelector('[data-testid="setup-tab-topic"]')) break;
+        if (!document.querySelector('[data-testid="setup-cancel-generation-btn"]')) break;
         await new Promise(r => setTimeout(r, 80));
       }
-      const returnedToSetup = Boolean(document.querySelector('[data-testid="setup-tab-topic"]'));
-      return { cancelVisible, continueDisabled, returnedToSetup };
+      const cancelCleared = !document.querySelector('[data-testid="setup-cancel-generation-btn"]');
+      const startReenabled = !document.querySelector('[data-testid="setup-start-btn"]')?.disabled;
+      return { cancelVisible, startDisabled, stayedOnSetup, cancelCleared, startReenabled };
     })()`);
     assertCheck(
       'E2E-17',
-      'MicCheck Cancel aborts in-flight vocabulary generation and returns cleanly to SetupScreen',
-      micCancelRes.cancelVisible && micCancelRes.continueDisabled && micCancelRes.returnedToSetup,
+      'Setup inline Cancel aborts in-flight vocabulary generation without flashing into MicCheck',
+      micCancelRes.cancelVisible &&
+        micCancelRes.startDisabled &&
+        micCancelRes.stayedOnSetup &&
+        micCancelRes.cancelCleared &&
+        micCancelRes.startReenabled,
       JSON.stringify(micCancelRes)
     );
 

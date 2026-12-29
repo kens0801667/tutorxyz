@@ -654,7 +654,6 @@ export default function App() {
       imagePreview: config.imagePreview || null,
     });
     setSetupError(null);
-    setMode('micCheck');
     setIsGenerating(true);
 
     try {
@@ -718,6 +717,7 @@ export default function App() {
       setSessionStartTime(new Date());
       setCalendarSyncStatus('idle');
       pendingCalendarPayloadRef.current = null;
+      setMode('micCheck');
       trackLessonStart({
         inputMode: config.inputMode,
         level: config.level,
@@ -1112,6 +1112,8 @@ export default function App() {
               onHistoryStart={handleHistoricalStart}
               initialDraft={setupDraft}
               apiError={setupError}
+              isGenerating={isGenerating}
+              onCancelGeneration={handleCancelGeneration}
               onClearApiError={() => setSetupError(null)}
               onOpenSettings={() => setShowApiKeySetup(true)}
             />

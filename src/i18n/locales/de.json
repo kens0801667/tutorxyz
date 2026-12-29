@@ -176,7 +176,11 @@
     "recording_speech": "Aufnahme läuft… kurz pausieren oder unten klicken",
     "done_speaking_btn": "Fertig gesprochen",
     "heard_prefix": "Gehört:",
-    "hint_example_label": "Beispiel-Hinweis"
+    "hint_example_label": "Beispiel-Hinweis",
+    "teacher_preparing": "Der Lehrer bereitet sich zum Sprechen vor...",
+    "voice_fallback_notice": "Kein Live-Audio empfangen; die Geräte-Stimme wurde zum Vorlesen verwendet.",
+    "audio_blocked_btn": "Hier klicken, um die Lehrerstimme zu aktivieren",
+    "leak_guard_notice": "Ungewöhnliche Sprachausgabe erkannt; die Frage wurde erneut vorgelesen."
   },
   "written": {
     "title": "Schriftlicher Test",
