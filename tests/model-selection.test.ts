@@ -5,6 +5,7 @@ import { ThinkingLevel } from "@google/genai";
 import {
   buildLocalTeacherScript,
   buildLocalTeacherScriptSegments,
+  buildSafeHeardFeedback,
   classifyAndRankModels,
   classifyGeminiError,
   detectAnswerLeakInOutput,
@@ -687,4 +688,44 @@ const runningCtx = {
 } as unknown as AudioContext;
 assert.equal(await resumeAudioContextSafely(runningCtx, 60), true);
 
-console.log("ALL DEBUG REDACTION & IPADOS AUDIO RESUME SAFETY TESTS PASSED!");
+// Test 17: Speaking UI heard-feedback anti-spoiler guardrails (NEVER leaks target word before completion!)
+const smSpoiler = new LiveWordStateMachine([{ word: "eraser", translation: "橡皮擦" }], "zh-Hant", 4);
+const outPronounced = smSpoiler.submitStudentSpeech({ heardWord: "eraser", heardLetters: "" });
+const fbPronounced = buildSafeHeardFeedback(outPronounced, "eraser");
+assert.equal(fbPronounced.pronouncedDone, true);
+assert.equal(fbPronounced.spelledDone, false);
+assert.equal(fbPronounced.safeHeardWord, "", "Must NEVER leak target word 'eraser' after pronunciation!");
+assert.equal(fbPronounced.safeHeardLetters, "");
+
+const outPartial = smSpoiler.submitStudentSpeech({ heardWord: "eraser", heardLetters: "E-R-A" });
+const fbPartial = buildSafeHeardFeedback(outPartial, "eraser");
+assert.equal(fbPartial.pronouncedDone, true);
+assert.equal(fbPartial.safeHeardWord, "", "Must NEVER leak 'eraser' alongside partial spelling!");
+assert.equal(fbPartial.safeHeardLetters, "E-R-A");
+
+const outWrongSpell = smSpoiler.submitStudentSpeech({ heardWord: "eraser", heardLetters: "E-R-A-S-A-R" });
+const fbWrongSpell = buildSafeHeardFeedback(outWrongSpell, "eraser");
+assert.equal(fbWrongSpell.safeHeardWord, "", "Must NEVER leak 'eraser' on wrong spelling!");
+assert.equal(fbWrongSpell.safeHeardLetters, "E-R-A-S-A-R");
+
+const smWrongWord = new LiveWordStateMachine([{ word: "eraser", translation: "橡皮擦" }], "zh-Hant", 4);
+const outUnrelated = smWrongWord.submitStudentSpeech({ heardWord: "pencil", heardLetters: "" });
+const fbUnrelated = buildSafeHeardFeedback(outUnrelated, "eraser");
+assert.equal(fbUnrelated.safeHeardWord, "pencil");
+
+// Near-miss typo on wrong_word must also be suppressed to prevent leaking spelling
+const fbNearMiss = buildSafeHeardFeedback(
+  { verdict: "wrong_word", advancedWord: false, heardWord: "erazer", heardLetters: "" },
+  "eraser"
+);
+assert.equal(fbNearMiss.safeHeardWord, "");
+
+// Spelling-first completed: spelledDone=true, never leaks full letters
+const smSpellFirst = new LiveWordStateMachine([{ word: "eraser", translation: "橡皮擦" }], "zh-Hant", 4);
+const outSpellFirst = smSpellFirst.submitStudentSpeech({ heardWord: "", heardLetters: "E-R-A-S-E-R" });
+const fbSpellFirst = buildSafeHeardFeedback(outSpellFirst, "eraser");
+assert.equal(fbSpellFirst.spelledDone, true);
+assert.equal(fbSpellFirst.pronouncedDone, false);
+assert.equal(fbSpellFirst.safeHeardLetters, "");
+
+console.log("ALL DEBUG REDACTION, IPADOS AUDIO RESUME & ANTI-SPOILER SPEAKING FEEDBACK TESTS PASSED!");

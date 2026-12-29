@@ -180,7 +180,10 @@
     "teacher_preparing": "Der Lehrer bereitet sich zum Sprechen vor...",
     "voice_fallback_notice": "Kein Live-Audio empfangen; die Geräte-Stimme wurde zum Vorlesen verwendet.",
     "audio_blocked_btn": "Hier klicken, um die Lehrerstimme zu aktivieren",
-    "leak_guard_notice": "Ungewöhnliche Sprachausgabe erkannt; die Frage wurde erneut vorgelesen."
+    "leak_guard_notice": "Ungewöhnliche Sprachausgabe erkannt; die Frage wurde erneut vorgelesen.",
+    "checkpoint_pronunciation": "Aussprache",
+    "checkpoint_spelling": "Buchstabieren",
+    "heard_letters_prefix": "Gehörte Buchstaben: "
   },
   "written": {
     "title": "Schriftlicher Test",

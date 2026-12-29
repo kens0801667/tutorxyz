@@ -180,7 +180,10 @@
     "teacher_preparing": "老师正在准备发声...",
     "voice_fallback_notice": "实时语音暂时无声，已自动改用系统语音朗读题目。",
     "audio_blocked_btn": "点此开启老师声音",
-    "leak_guard_notice": "检测到实时语音异常，已自动重播题目。"
+    "leak_guard_notice": "检测到实时语音异常，已自动重播题目。",
+    "checkpoint_pronunciation": "发音",
+    "checkpoint_spelling": "拼写",
+    "heard_letters_prefix": "刚才拼出："
   },
   "written": {
     "title": "笔试测验",

@@ -31,6 +31,8 @@ import {
   StudentSpeechReport,
   BlindGraderOutcome,
   HintSnapshot,
+  SafeHeardFeedback,
+  buildSafeHeardFeedback,
   analyzeIncompleteSpellingInTranscript,
   detectAnswerLeakInOutput,
   detectUnambiguousPartialSpellingInTranscript,
@@ -39,12 +41,20 @@ import {
 
 export {
   LiveWordStateMachine,
+  buildSafeHeardFeedback,
   analyzeIncompleteSpellingInTranscript,
   detectAnswerLeakInOutput,
   detectUnambiguousPartialSpellingInTranscript,
   isPronunciationMatch,
 };
-export type { LiveWordInput, LiveWordResult, StudentSpeechReport, BlindGraderOutcome, HintSnapshot };
+export type {
+  LiveWordInput,
+  LiveWordResult,
+  StudentSpeechReport,
+  BlindGraderOutcome,
+  HintSnapshot,
+  SafeHeardFeedback,
+};
 
 export const AUTO_MODEL = "auto";
 

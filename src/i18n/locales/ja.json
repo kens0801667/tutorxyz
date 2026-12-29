@@ -180,7 +180,10 @@
     "teacher_preparing": "先生が話し始める準備中...",
     "voice_fallback_notice": "ライブ音声が再生されなかったため、システム音声で問題を読み上げました。",
     "audio_blocked_btn": "タップして先生の音声を有効にする",
-    "leak_guard_notice": "音声出力の異常を検出したため、問題を安全に再再生しました。"
+    "leak_guard_notice": "音声出力の異常を検出したため、問題を安全に再再生しました。",
+    "checkpoint_pronunciation": "発音",
+    "checkpoint_spelling": "スペル",
+    "heard_letters_prefix": "聞き取った文字："
   },
   "written": {
     "title": "筆記テスト",

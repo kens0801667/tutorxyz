@@ -23,6 +23,7 @@ import {
   LiveSpeakingSessionHandle,
   BlindGraderOutcome,
   HintSnapshot,
+  buildSafeHeardFeedback,
   classifyGeminiError,
   ClassifiedGeminiError,
 } from '../services/gemini';
@@ -64,10 +65,13 @@ export function SpeakingScreen({
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
   const [isAudioBlocked, setIsAudioBlocked] = useState(false);
   const [voiceFallbackNotice, setVoiceFallbackNotice] = useState<string | null>(null);
+  const [wordCheckpoints, setWordCheckpoints] = useState<{
+    pronounced: boolean;
+    spelled: boolean;
+  }>({ pronounced: false, spelled: false });
   const [lastHeardInfo, setLastHeardInfo] = useState<{
     word: string;
     letters: string;
-    verdict: string;
   } | null>(null);
   const [activeHint, setActiveHint] = useState<HintSnapshot | null>(null);
   const [turnError, setTurnError] = useState<ClassifiedGeminiError | null>(null);
@@ -292,6 +296,7 @@ export function SpeakingScreen({
     setTestFinished(false);
     setConnectionError(null);
     setTurnError(null);
+    setWordCheckpoints({ pronounced: false, spelled: false });
     setLastHeardInfo(null);
     setActiveHint(null);
     setIsGrading(false);
@@ -846,18 +851,26 @@ export function SpeakingScreen({
             waitingForTeacherAudioRef.current = true;
             setIsWaitingForTeacher(true);
             if (outcome.advancedWord) {
+              setWordCheckpoints({ pronounced: false, spelled: false });
               setLastHeardInfo(null);
               setActiveHint(null);
             } else {
               if (outcome.hintInfo) {
                 setActiveHint(outcome.hintInfo);
               }
-              if (outcome.heardWord || outcome.heardLetters) {
+              const targetWord = outcome.currentWord?.word || '';
+              const safe = buildSafeHeardFeedback(outcome, targetWord);
+              setWordCheckpoints({
+                pronounced: safe.pronouncedDone,
+                spelled: safe.spelledDone,
+              });
+              if (safe.safeHeardWord || safe.safeHeardLetters) {
                 setLastHeardInfo({
-                  word: outcome.heardWord || '',
-                  letters: outcome.heardLetters || '',
-                  verdict: outcome.verdict,
+                  word: safe.safeHeardWord,
+                  letters: safe.safeHeardLetters,
                 });
+              } else {
+                setLastHeardInfo(null);
               }
             }
           },
@@ -1646,13 +1659,51 @@ export function SpeakingScreen({
                     )}
                   </div>
                 )}
+                {/* Dual-checkpoint status pills (Pronunciation / Spelling) — zero spoiler feedback */}
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border transition-colors ${
+                      wordCheckpoints.pronounced
+                        ? 'bg-[#BEFFDC] text-[#003825] border-[#8AEBB8]'
+                        : 'bg-white text-[#646278] border-[#DFDCF0]'
+                    }`}
+                  >
+                    {wordCheckpoints.pronounced ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[#006E4C] shrink-0" />
+                    ) : (
+                      <span className="w-2 h-2 rounded-full bg-[#C7C4D8] shrink-0" />
+                    )}
+                    <span>{t('speaking.checkpoint_pronunciation')}</span>
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border transition-colors ${
+                      wordCheckpoints.spelled
+                        ? 'bg-[#BEFFDC] text-[#003825] border-[#8AEBB8]'
+                        : 'bg-white text-[#646278] border-[#DFDCF0]'
+                    }`}
+                  >
+                    {wordCheckpoints.spelled ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[#006E4C] shrink-0" />
+                    ) : (
+                      <span className="w-2 h-2 rounded-full bg-[#C7C4D8] shrink-0" />
+                    )}
+                    <span>{t('speaking.checkpoint_spelling')}</span>
+                  </span>
+                </div>
+
+                {/* Spoiler-free heard feedback: only unrelated wrong word OR attempted spelling letters */}
                 {lastHeardInfo && (lastHeardInfo.word || lastHeardInfo.letters) && (
                   <div className="inline-flex flex-wrap items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FFF4EC] border border-[#FFD7B8] text-[#9A3412] text-xs font-bold">
-                    <span>{t('speaking.heard_prefix')}</span>
-                    {lastHeardInfo.word && <span className="font-code">{lastHeardInfo.word}</span>}
-                    {lastHeardInfo.word && lastHeardInfo.letters && <span>·</span>}
-                    {lastHeardInfo.letters && (
-                      <span className="font-code tracking-wider">{lastHeardInfo.letters}</span>
+                    {lastHeardInfo.letters ? (
+                      <>
+                        <span>{t('speaking.heard_letters_prefix')}</span>
+                        <span className="font-code tracking-wider">{lastHeardInfo.letters}</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>{t('speaking.heard_prefix')}</span>
+                        <span className="font-code">{lastHeardInfo.word}</span>
+                      </>
                     )}
                   </div>
                 )}

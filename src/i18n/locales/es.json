@@ -180,7 +180,10 @@
     "teacher_preparing": "El profesor se prepara para hablar...",
     "voice_fallback_notice": "No se recibió audio en vivo; se usó la voz del dispositivo para leer la pregunta.",
     "audio_blocked_btn": "Toca aquí para activar la voz del profesor",
-    "leak_guard_notice": "Se detectó una respuesta de voz anómala y se reprodujo la pregunta de nuevo."
+    "leak_guard_notice": "Se detectó una respuesta de voz anómala y se reprodujo la pregunta de nuevo.",
+    "checkpoint_pronunciation": "Pronunciación",
+    "checkpoint_spelling": "Deletreo",
+    "heard_letters_prefix": "Letras escuchadas: "
   },
   "written": {
     "title": "Prueba Escrita",

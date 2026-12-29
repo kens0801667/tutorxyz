@@ -180,7 +180,10 @@
     "teacher_preparing": "Le professeur se prépare à parler...",
     "voice_fallback_notice": "Aucun audio en direct reçu ; la voix de l'appareil a été utilisée pour lire la question.",
     "audio_blocked_btn": "Cliquez ici pour activer la voix du professeur",
-    "leak_guard_notice": "Anomalie vocale détectée ; la question a été relue automatiquement."
+    "leak_guard_notice": "Anomalie vocale détectée ; la question a été relue automatiquement.",
+    "checkpoint_pronunciation": "Prononciation",
+    "checkpoint_spelling": "Orthographe",
+    "heard_letters_prefix": "Lettres entendues : "
   },
   "written": {
     "title": "Test Écrit",

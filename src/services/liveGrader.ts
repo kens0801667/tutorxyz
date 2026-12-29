@@ -63,6 +63,15 @@ export interface BlindGraderOutcome {
   heardLetters?: string;
   expectedCount?: number;
   hintInfo?: HintSnapshot;
+  pronouncedDone?: boolean;
+  spelledDone?: boolean;
+}
+
+export interface SafeHeardFeedback {
+  pronouncedDone: boolean;
+  spelledDone: boolean;
+  safeHeardWord: string;
+  safeHeardLetters: string;
 }
 
 const SPOKEN_LETTER_ALIASES: Record<string, string> = {
@@ -1144,6 +1153,8 @@ export class LiveWordStateMachine {
         totalCount: this.words.length,
         currentWord: active,
         allCompleted: false,
+        pronouncedDone: this.pronouncedCorrectly,
+        spelledDone: this.spelledCorrectly,
         ...stats,
         speakText: this.getRepeatSpeakText(),
       };
@@ -1158,6 +1169,8 @@ export class LiveWordStateMachine {
         totalCount: this.words.length,
         currentWord: active,
         allCompleted: false,
+        pronouncedDone: this.pronouncedCorrectly,
+        spelledDone: this.spelledCorrectly,
         ...stats,
         speakText,
         hintInfo: hint || undefined,
@@ -1182,6 +1195,8 @@ export class LiveWordStateMachine {
           totalCount: this.words.length,
           currentWord: active,
           allCompleted: false,
+          pronouncedDone: this.pronouncedCorrectly,
+          spelledDone: this.spelledCorrectly,
           ...stats,
           speakText: buildLocalizedSpeakText(this.langBucket, {
             verdict: "need_spelling",
@@ -1196,6 +1211,8 @@ export class LiveWordStateMachine {
         totalCount: this.words.length,
         currentWord: active,
         allCompleted: false,
+        pronouncedDone: this.pronouncedCorrectly,
+        spelledDone: this.spelledCorrectly,
         ...stats,
         speakText: this.getRepeatSpeakText(),
       };
@@ -1299,6 +1316,8 @@ export class LiveWordStateMachine {
         totalCount: this.words.length,
         currentWord: active,
         allCompleted: false,
+        pronouncedDone: this.pronouncedCorrectly,
+        spelledDone: this.spelledCorrectly,
         ...stats,
         ...heardInfo,
         speakText: buildLocalizedSpeakText(this.langBucket, {
@@ -1318,6 +1337,8 @@ export class LiveWordStateMachine {
         totalCount: this.words.length,
         currentWord: active,
         allCompleted: false,
+        pronouncedDone: this.pronouncedCorrectly,
+        spelledDone: this.spelledCorrectly,
         ...stats,
         ...heardInfo,
         speakText: buildLocalizedSpeakText(this.langBucket, {
@@ -1355,6 +1376,8 @@ export class LiveWordStateMachine {
       totalCount: this.words.length,
       currentWord: active,
       allCompleted: false,
+      pronouncedDone: this.pronouncedCorrectly,
+      spelledDone: this.spelledCorrectly,
       ...stats,
       ...heardInfo,
       speakText: buildLocalizedSpeakText(this.langBucket, {
@@ -1371,4 +1394,68 @@ export class LiveWordStateMachine {
     if (this.isAllCompleted()) return null;
     return this.finalizeCurrentWord(false, 50, feedback, "skipped");
   }
+}
+
+/**
+ * Produces spoiler-free UI feedback for the speaking prompt card:
+ * - NEVER reveals the target word (or any near-spelling of it) before the word is completed.
+ * - Surfaces `pronouncedDone` / `spelledDone` checkpoint booleans instead of printing the recognized target word.
+ * - Only displays `safeHeardWord` when the student pronounced an unrelated wrong word.
+ * - Only displays `safeHeardLetters` on partial/wrong spelling retries (and never if equal to the full target).
+ */
+export function buildSafeHeardFeedback(
+  outcome: Pick<
+    BlindGraderOutcome,
+    "verdict" | "advancedWord" | "heardWord" | "heardLetters" | "pronouncedDone" | "spelledDone"
+  >,
+  targetWord: string
+): SafeHeardFeedback {
+  const pronouncedDone = Boolean(
+    outcome.pronouncedDone || outcome.verdict === "need_spelling"
+  );
+  const spelledDone = Boolean(
+    outcome.spelledDone || outcome.verdict === "need_pronunciation"
+  );
+
+  if (outcome.advancedWord) {
+    return { pronouncedDone: false, spelledDone: false, safeHeardWord: "", safeHeardLetters: "" };
+  }
+
+  const targetNorm = normalizeEnglishLetters(targetWord);
+
+  let safeHeardWord = "";
+  const rawWord = (outcome.heardWord || "").trim();
+  if (outcome.verdict === "wrong_word" && rawWord && targetNorm) {
+    const heardNorm = normalizeEnglishLetters(rawWord);
+    const looksLikeTarget =
+      !heardNorm ||
+      isPronunciationMatch(rawWord, targetWord) ||
+      heardNorm === targetNorm ||
+      (targetNorm.length >= 3 && (heardNorm.includes(targetNorm) || targetNorm.includes(heardNorm))) ||
+      (targetNorm.length >= 4 && levenshteinDistance(heardNorm, targetNorm) <= 2);
+    if (!looksLikeTarget) {
+      safeHeardWord = rawWord;
+    }
+  }
+
+  let safeHeardLetters = "";
+  const rawLetters = (outcome.heardLetters || "").trim();
+  if (
+    rawLetters &&
+    (outcome.verdict === "partial_spelling" ||
+      outcome.verdict === "repeated_partial_spelling" ||
+      outcome.verdict === "wrong_spelling")
+  ) {
+    const lettersNorm = normalizeEnglishLetters(rawLetters);
+    if (lettersNorm && lettersNorm !== targetNorm) {
+      safeHeardLetters = rawLetters;
+    }
+  }
+
+  return {
+    pronouncedDone,
+    spelledDone,
+    safeHeardWord,
+    safeHeardLetters,
+  };
 }
