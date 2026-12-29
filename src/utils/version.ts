@@ -8,7 +8,7 @@ export interface AppVersionInfo {
 }
 
 const env = (import.meta as any).env || {};
-const version = env.VITE_APP_VERSION || '1.2.0';
+const version = env.VITE_APP_VERSION || '0.0.0-dev';
 const buildNumber = env.VITE_BUILD_NUMBER || '0';
 const gitSha = env.VITE_GIT_SHA || 'local';
 const buildTime = env.VITE_BUILD_TIME || '';
