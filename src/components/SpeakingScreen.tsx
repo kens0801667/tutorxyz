@@ -27,7 +27,8 @@ import {
   ClassifiedGeminiError,
 } from '../services/gemini';
 import { trackSpeakingResult } from '../services/analytics';
-import { UnifiedTtsPlayer } from '../services/ttsPlayer';
+import { UnifiedTtsPlayer, resumeAudioContextSafely } from '../services/ttsPlayer';
+import { debugLog } from '../services/debugLog';
 import { MIC_DEVICE_STORAGE_KEY } from './MicCheckScreen';
 import { ApiErrorBanner } from './ApiErrorBanner';
 
@@ -122,6 +123,9 @@ export function SpeakingScreen({
   const fallbackTtsPlayerRef = useRef<UnifiedTtsPlayer | null>(null);
   const volumeRef = useRef<number>(volume);
   const teacherAudioWatchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const playbackEndSafetyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const workletHealthTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastWorkletFrameAtRef = useRef<number>(0);
   const receivedAudioThisTurnRef = useRef<boolean>(false);
   const expectedTeacherTextRef = useRef<string>('');
   const fallbackTriggeredThisTurnRef = useRef<boolean>(false);
@@ -318,17 +322,109 @@ export function SpeakingScreen({
       }
     };
 
+    const clearPlaybackEndSafetyTimer = () => {
+      if (playbackEndSafetyTimerRef.current) {
+        clearTimeout(playbackEndSafetyTimerRef.current);
+        playbackEndSafetyTimerRef.current = null;
+      }
+    };
+
+    const clearWorkletHealthTimer = () => {
+      if (workletHealthTimerRef.current) {
+        clearTimeout(workletHealthTimerRef.current);
+        workletHealthTimerRef.current = null;
+      }
+    };
+
+    const scheduleWorkletHealthCheck = () => {
+      clearWorkletHealthTimer();
+      workletHealthTimerRef.current = setTimeout(() => {
+        if (
+          !isActive ||
+          isFinishedRef.current ||
+          isSpeakingRef.current ||
+          waitingForTeacherAudioRef.current ||
+          isGradingRef.current ||
+          allWordsDoneRef.current
+        ) {
+          return;
+        }
+        const elapsedSinceFrame = Date.now() - lastWorkletFrameAtRef.current;
+        const ctx = audioContextRef.current;
+        if (elapsedSinceFrame > 1800) {
+          debugLog('Live', 'AudioWorklet frame stall detected while listening', {
+            elapsedSinceFrame,
+            ctxState: ctx?.state || 'none',
+            sampleRate: ctx?.sampleRate,
+          }, 'warn');
+          if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') {
+            ctx.resume().catch(() => {});
+          }
+        }
+      }, 2200);
+    };
+
+    const schedulePlaybackEndSafetyTimer = () => {
+      clearPlaybackEndSafetyTimer();
+      const ctx = audioContextRef.current;
+      if (!ctx || ctx.state === 'closed') return;
+      const remainingMs = Math.max(0, (nextPlayTimeRef.current - ctx.currentTime) * 1000);
+      // Grace period: 1.2s once turnComplete arrived, or 3.0s if turnComplete itself was missed
+      const graceMs = waitingForTeacherAudioRef.current ? 3000 : 1200;
+      playbackEndSafetyTimerRef.current = setTimeout(() => {
+        if (!isActive) return;
+        const stillBlocked =
+          sourceNodesRef.current.length > 0 ||
+          isSpeakingRef.current ||
+          waitingForTeacherAudioRef.current;
+        if (stillBlocked) {
+          debugLog('Live', 'Playback safety timer forced mic unlock (onended or turnComplete missed)', {
+            staleNodes: sourceNodesRef.current.length,
+            wasWaitingTurnComplete: waitingForTeacherAudioRef.current,
+            ctxState: ctx.state,
+            currentTime: Number(ctx.currentTime.toFixed(2)),
+            nextPlayTime: Number(nextPlayTimeRef.current.toFixed(2)),
+          }, 'warn');
+          sourceNodesRef.current.forEach((node) => {
+            try {
+              node.onended = null;
+              node.stop();
+            } catch {
+              // ignore
+            }
+          });
+          sourceNodesRef.current = [];
+          waitingForTeacherAudioRef.current = false;
+          setIsWaitingForTeacher(false);
+          isSpeakingRef.current = false;
+          setIsSpeaking(false);
+          micUnlockAtRef.current = Date.now() + 350;
+          if (isFinishedRef.current && closingTurnCompleteRef.current) {
+            closeSessionGracefullyAfterAudio();
+          } else {
+            scheduleWorkletHealthCheck();
+          }
+        }
+      }, Math.ceil(remainingMs) + graceMs);
+    };
+
     const unlockMicAfterTeacher = () => {
+      clearPlaybackEndSafetyTimer();
       waitingForTeacherAudioRef.current = false;
       setIsWaitingForTeacher(false);
       isSpeakingRef.current = false;
       setIsSpeaking(false);
       micUnlockAtRef.current = Date.now() + 350;
+      debugLog('Live', 'Mic unlocked for student turn', {
+        ctxState: audioContextRef.current?.state || 'none',
+      });
       if (isFinishedRef.current) {
         closingTurnCompleteRef.current = true;
         if (sourceNodesRef.current.length === 0) {
           closeSessionGracefullyAfterAudio();
         }
+      } else {
+        scheduleWorkletHealthCheck();
       }
     };
 
@@ -405,14 +501,23 @@ export function SpeakingScreen({
       if (chunks.length < 3) return; // < 300ms noise blip
 
       const merged = mergeChunks(chunks);
+      debugLog('Live', 'Submitting captured student audio turn', {
+        chunks: chunks.length,
+        bytes: merged.byteLength,
+        ctxState: audioContextRef.current?.state || 'none',
+      });
       setTurnError(null);
       try {
         await activeSession.submitAudioTurn(merged, 16000);
       } catch (err) {
         if (!isActive || isFinishedRef.current) return;
         console.error('Failed to grade student audio turn:', err);
+        debugLog('Live', 'submitAudioTurn failed', {
+          error: err instanceof Error ? err.message : String(err),
+        }, 'error');
         setTurnError(classifyGeminiError(err));
         clearTeacherAudioWatchdog();
+        clearPlaybackEndSafetyTimer();
         waitingForTeacherAudioRef.current = false;
         setIsWaitingForTeacher(false);
       }
@@ -422,9 +527,11 @@ export function SpeakingScreen({
     };
 
     const interruptAudioPlayback = () => {
+      clearPlaybackEndSafetyTimer();
       fallbackTtsPlayerRef.current?.stop();
       sourceNodesRef.current.forEach((source) => {
         try {
+          source.onended = null;
           source.stop();
         } catch {
           // ignore
@@ -442,7 +549,7 @@ export function SpeakingScreen({
       const audioCtx = audioContextRef.current;
       if (!audioCtx || audioCtx.state === 'closed') return;
 
-      if (audioCtx.state === 'suspended') {
+      if (audioCtx.state !== 'running') {
         audioCtx
           .resume()
           .then(() => {
@@ -498,11 +605,7 @@ export function SpeakingScreen({
       const currentTime = audioCtx.currentTime;
       const startTime = Math.max(currentTime, nextPlayTimeRef.current);
 
-      source.start(startTime);
-      nextPlayTimeRef.current = startTime + audioBuffer.duration;
-
-      sourceNodesRef.current.push(source);
-
+      // Attach onended BEFORE start() to prevent iPadOS WebKit from dropping short-chunk callbacks
       source.onended = () => {
         sourceNodesRef.current = sourceNodesRef.current.filter((n) => n !== source);
         if (sourceNodesRef.current.length === 0) {
@@ -510,15 +613,33 @@ export function SpeakingScreen({
           setIsSpeaking(false);
           // 350ms post-playback acoustic decay tail prevents room echo from triggering VAD
           micUnlockAtRef.current = Date.now() + 350;
+          debugLog('Live', 'Teacher audio playback ended cleanly', {
+            waitingForTeacher: waitingForTeacherAudioRef.current,
+            ctxState: audioCtx.state,
+          });
           if (isFinishedRef.current && closingTurnCompleteRef.current) {
+            clearPlaybackEndSafetyTimer();
             closeSessionGracefullyAfterAudio();
+          } else if (waitingForTeacherAudioRef.current) {
+            // Audio finished before server sent turnComplete: reflect waiting state & keep safety timer armed
+            setIsWaitingForTeacher(true);
+            schedulePlaybackEndSafetyTimer();
+          } else {
+            clearPlaybackEndSafetyTimer();
+            scheduleWorkletHealthCheck();
           }
         }
       };
+
+      sourceNodesRef.current.push(source);
+      source.start(startTime);
+      nextPlayTimeRef.current = startTime + audioBuffer.duration;
+      schedulePlaybackEndSafetyTimer();
     };
 
     const initLiveSession = async () => {
       try {
+        debugLog('Live', 'initLiveSession start', { wordCount: words.length, lang: i18n.language });
         const savedDeviceId = localStorage.getItem(MIC_DEVICE_STORAGE_KEY) || '';
         const baseAudioConstraints: MediaTrackConstraints = {
           echoCancellation: true,
@@ -543,6 +664,9 @@ export function SpeakingScreen({
         mediaStreamRef.current = stream;
 
         const activeDeviceId = stream.getTracks()[0]?.getSettings().deviceId || savedDeviceId;
+        debugLog('Live', 'Mic acquired', {
+          trackSettings: stream.getTracks()[0]?.getSettings?.(),
+        });
         if (activeDeviceId) {
           setSelectedDeviceId(activeDeviceId);
           localStorage.setItem(MIC_DEVICE_STORAGE_KEY, activeDeviceId);
@@ -555,23 +679,35 @@ export function SpeakingScreen({
           })
           .catch(() => {});
 
-        let audioCtx: AudioContext;
-        try {
-          audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)({
-            sampleRate: 16000,
-          });
-        } catch {
-          audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
-        }
+        // Use device native sampleRate (e.g. 48kHz on iPadOS) so simultaneous mic + playback stays stable;
+        // PCMProcessor AudioWorklet handles resampling to 16kHz cleanly.
+        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+        const audioCtx: AudioContext = new AudioCtx();
         audioContextRef.current = audioCtx;
+        audioCtx.onstatechange = () => {
+          debugLog('Live', 'AudioContext statechange', { state: audioCtx.state });
+          if (isActive && audioCtx.state !== 'running' && audioCtx.state !== 'closed') {
+            audioCtx.resume().catch(() => {});
+          }
+        };
 
         const mainGainNode = audioCtx.createGain();
-        mainGainNode.gain.value = volume / 100;
+        mainGainNode.gain.value = volumeRef.current / 100;
         mainGainNode.connect(audioCtx.destination);
         gainNodeRef.current = mainGainNode;
 
-        if (audioCtx.state === 'suspended') {
-          await audioCtx.resume();
+        if (audioCtx.state !== 'running') {
+          const resumed = await resumeAudioContextSafely(audioCtx, 1200);
+          debugLog('Live', 'AudioContext initial resume', {
+            resumed,
+            state: audioCtx.state,
+            sampleRate: audioCtx.sampleRate,
+          });
+          if (!resumed && isActive) {
+            setIsAudioBlocked(true);
+          }
+        } else {
+          debugLog('Live', 'AudioContext running', { sampleRate: audioCtx.sampleRate });
         }
 
         // Resample to 16kHz PCM16 and chunk into 100ms (1600-sample) frames (~10 msgs/sec)
@@ -648,12 +784,15 @@ export function SpeakingScreen({
           onTeacherPromptSent: ({ text }) => {
             if (!isActive) return;
             clearTeacherAudioWatchdog();
+            clearPlaybackEndSafetyTimer();
+            clearWorkletHealthTimer();
             fallbackTtsPlayerRef.current?.stop();
             receivedAudioThisTurnRef.current = false;
             fallbackTriggeredThisTurnRef.current = false;
             expectedTeacherTextRef.current = text;
             waitingForTeacherAudioRef.current = true;
             setIsWaitingForTeacher(true);
+            debugLog('Live', 'Teacher prompt sent', { textLen: text.length });
             teacherAudioWatchdogRef.current = setTimeout(() => {
               if (!isActive || receivedAudioThisTurnRef.current) return;
               if (waitingForTeacherAudioRef.current && expectedTeacherTextRef.current) {
@@ -662,14 +801,21 @@ export function SpeakingScreen({
               }
             }, TEACHER_AUDIO_WATCHDOG_MS);
           },
-          onAnswerLeakBlocked: ({ expectedText }) => {
+          onAnswerLeakBlocked: ({ expectedText, targetWord }) => {
             if (!isActive) return;
+            debugLog('Live', 'Blocked Live answer leak', { targetWord }, 'warn');
             clearTeacherAudioWatchdog();
             interruptAudioPlayback();
             playFallbackTeacherVoice(expectedText, 'leak');
           },
           onAudioData: (base64Audio) => {
             if (!isActive) return;
+            if (!receivedAudioThisTurnRef.current) {
+              debugLog('Live', 'First Live audio chunk received', {
+                ctxState: audioContextRef.current?.state || 'none',
+                chunkBytes: base64Audio.length,
+              });
+            }
             receivedAudioThisTurnRef.current = true;
             clearTeacherAudioWatchdog();
             setVoiceFallbackNotice(null);
@@ -691,6 +837,12 @@ export function SpeakingScreen({
           },
           onSpeechGraded: (outcome: BlindGraderOutcome) => {
             if (!isActive) return;
+            debugLog('Live', 'Student speech graded', {
+              verdict: outcome.verdict,
+              heardWord: outcome.heardWord,
+              heardLetters: outcome.heardLetters,
+              advanced: outcome.advancedWord,
+            });
             waitingForTeacherAudioRef.current = true;
             setIsWaitingForTeacher(true);
             if (outcome.advancedWord) {
@@ -763,6 +915,12 @@ export function SpeakingScreen({
           onTurnComplete: () => {
             if (!isActive) return;
             clearTeacherAudioWatchdog();
+            debugLog('Live', 'Server turnComplete', {
+              receivedAudio: receivedAudioThisTurnRef.current,
+              pendingSources: sourceNodesRef.current.length,
+              isSpeaking: isSpeakingRef.current,
+              ctxState: audioContextRef.current?.state || 'none',
+            });
             if (
               !receivedAudioThisTurnRef.current &&
               !fallbackTriggeredThisTurnRef.current &&
@@ -774,7 +932,15 @@ export function SpeakingScreen({
               waitingForTeacherAudioRef.current = false;
               setIsWaitingForTeacher(false);
               if (sourceNodesRef.current.length === 0) {
+                isSpeakingRef.current = false;
+                setIsSpeaking(false);
                 micUnlockAtRef.current = Date.now() + 350;
+                if (!isFinishedRef.current) {
+                  scheduleWorkletHealthCheck();
+                }
+              } else {
+                // Ensure mic still unlocks cleanly even if iPadOS WebKit drops source.onended!
+                schedulePlaybackEndSafetyTimer();
               }
               if (isFinishedRef.current) {
                 closingTurnCompleteRef.current = true;
@@ -825,6 +991,7 @@ export function SpeakingScreen({
 
         workletNode.port.onmessage = (e) => {
           if (!isActive || isFinishedRef.current) return;
+          lastWorkletFrameAtRef.current = Date.now();
           const payload = e.data as { pcm: ArrayBuffer; rms: number };
           const rms = payload.rms || 0;
 
@@ -876,6 +1043,10 @@ export function SpeakingScreen({
                 recordedChunksRef.current = [...preRollChunksRef.current];
                 preRollChunksRef.current = [];
                 setIsRecordingVoice(true);
+                debugLog('Live', 'VAD speech onset detected', {
+                  rms: Number(rms.toFixed(4)),
+                  ambientRms: Number(ambientRmsRef.current.toFixed(4)),
+                });
               }
             } else {
               speechOnsetFramesRef.current = 0;
@@ -954,6 +1125,8 @@ export function SpeakingScreen({
         helperTimerRef.current = null;
       }
       clearTeacherAudioWatchdog();
+      clearPlaybackEndSafetyTimer();
+      clearWorkletHealthTimer();
       fallbackTtsPlayerRef.current?.dispose();
       fallbackTtsPlayerRef.current = null;
       stopMicAndSession(true);

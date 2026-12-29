@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Mic, Activity, CheckCircle2, ArrowRight, SkipForward, AlertCircle, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { trackMicCheck } from '../services/analytics';
+import { resumeAudioContextSafely } from '../services/ttsPlayer';
+import { debugLog } from '../services/debugLog';
 
 export const MIC_DEVICE_STORAGE_KEY = 'tutorxyz_mic_device_id';
 
@@ -82,16 +84,17 @@ export function MicCheckScreen({ onComplete, onSkip, onCancel, isReady = true }:
         localStorage.setItem(MIC_DEVICE_STORAGE_KEY, activeDeviceId);
       }
 
-      let audioCtx: AudioContext;
-      try {
-        audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 16000 });
-      } catch {
-        audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
-      }
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      const audioCtx: AudioContext = new AudioCtx();
       audioContextRef.current = audioCtx;
 
-      if (audioCtx.state === 'suspended') {
-        await audioCtx.resume();
+      if (audioCtx.state !== 'running') {
+        const resumed = await resumeAudioContextSafely(audioCtx, 1200);
+        debugLog('MicCheck', 'AudioContext resume result', {
+          resumed,
+          state: audioCtx.state,
+          sampleRate: audioCtx.sampleRate,
+        });
       }
 
       const source = audioCtx.createMediaStreamSource(stream);

@@ -15,7 +15,8 @@ import {
   RawModelInfo,
   resolveBcp47Lang,
 } from "../src/services/gemini";
-import { formatQuestionForTts, pickBrowserVoiceForLang } from "../src/services/ttsPlayer";
+import { formatQuestionForTts, pickBrowserVoiceForLang, resumeAudioContextSafely } from "../src/services/ttsPlayer";
+import { clearDebugLogs, debugLog, formatDebugReportJson } from "../src/services/debugLog";
 import {
   localizeDefaultLevel,
   localizeDefaultTopic,
@@ -659,3 +660,31 @@ assert.equal(
 );
 
 console.log("ALL MODEL SELECTION, SPELLING GUARDRAIL, VOICE, 7-LANG TTS, DEFAULTS, CONFIG & API LED TESTS PASSED!");
+
+// Test 16: Debug log redacts API keys & OAuth tokens, and resumeAudioContextSafely never hangs on WebKit-like suspended contexts
+clearDebugLogs();
+debugLog("TestScope", "Key leak test AIzaSySecretKey1234567890abcdef and Bearer tok_secret_12345", {
+  token: "ya29.a0ARrdaM_secret_oauth_token",
+});
+const reportJson = formatDebugReportJson("iPad airplane repro");
+assert.ok(!reportJson.includes("AIzaSySecretKey"), "Debug report must redact Gemini API keys");
+assert.ok(!reportJson.includes("tok_secret_12345"), "Debug report must redact Bearer tokens");
+assert.ok(!reportJson.includes("ya29.a0ARrdaM"), "Debug report must redact OAuth tokens");
+assert.ok(reportJson.includes("[REDACTED_API_KEY]") && reportJson.includes("iPad airplane repro"));
+
+const hangingCtx = {
+  state: "suspended",
+  resume: () => new Promise<void>(() => {}),
+} as unknown as AudioContext;
+const tStart = Date.now();
+const resumedHanging = await resumeAudioContextSafely(hangingCtx, 60);
+assert.equal(resumedHanging, false);
+assert.ok(Date.now() - tStart < 1000, "resumeAudioContextSafely must resolve quickly on hanging resume()");
+
+const runningCtx = {
+  state: "running",
+  resume: async () => {},
+} as unknown as AudioContext;
+assert.equal(await resumeAudioContextSafely(runningCtx, 60), true);
+
+console.log("ALL DEBUG REDACTION & IPADOS AUDIO RESUME SAFETY TESTS PASSED!");

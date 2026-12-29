@@ -6,6 +6,8 @@ import App from './App.tsx';
 import './index.css';
 import i18n, { resolveEffectiveUiLanguage } from './i18n/config';
 import { initAnalytics } from './services/analytics';
+import { installDebugHooks } from './services/debugLog';
+import { DebugOverlay } from './components/DebugOverlay';
 import { APP_VERSION_INFO } from './utils/version';
 
 Sentry.init({
@@ -22,6 +24,7 @@ Sentry.init({
   replaysOnErrorSampleRate: 1.0,
 });
 
+installDebugHooks();
 initAnalytics(resolveEffectiveUiLanguage(i18n.resolvedLanguage || i18n.language));
 
 const clientId = (import.meta as any).env.VITE_GOOGLE_CLIENT_ID || '460394973365-mcns5e5ru5tornbmofh2cb0ld12a5nco.apps.googleusercontent.com';
@@ -29,5 +32,6 @@ const clientId = (import.meta as any).env.VITE_GOOGLE_CLIENT_ID || '460394973365
 createRoot(document.getElementById('root')!).render(
   <GoogleOAuthProvider clientId={clientId}>
     <App />
+    <DebugOverlay />
   </GoogleOAuthProvider>,
 );

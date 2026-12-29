@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { APP_VERSION_INFO, AppVersionInfo, checkForNewVersion, formatBuildTime } from '../utils/version';
+import { toggleDebugMode } from '../services/debugLog';
 
 interface Props {
   className?: string;
@@ -11,6 +12,21 @@ interface Props {
 export function VersionBadge({ className = '', showBuildTime = false }: Props) {
   const { t } = useTranslation();
   const [newVersion, setNewVersion] = useState<AppVersionInfo | null>(null);
+  const tapCountRef = useRef(0);
+  const lastTapAtRef = useRef(0);
+
+  const handleVersionTap = () => {
+    const now = Date.now();
+    if (now - lastTapAtRef.current > 2000) {
+      tapCountRef.current = 0;
+    }
+    lastTapAtRef.current = now;
+    tapCountRef.current += 1;
+    if (tapCountRef.current >= 5) {
+      tapCountRef.current = 0;
+      toggleDebugMode();
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -47,7 +63,8 @@ export function VersionBadge({ className = '', showBuildTime = false }: Props) {
     <span className={`inline-flex flex-wrap items-center gap-2 ${className}`}>
       <span
         title={tooltip}
-        className="font-code text-[11px] px-2.5 py-0.5 rounded-full bg-[#F0ECF9] text-[#464555] border border-[#DFDCF0] select-all"
+        onClick={handleVersionTap}
+        className="font-code text-[11px] px-2.5 py-0.5 rounded-full bg-[#F0ECF9] text-[#464555] border border-[#DFDCF0] select-none cursor-default"
       >
         {displayLabel}
       </span>

@@ -17,6 +17,7 @@ import {
   getDefaultVoiceForStyle,
 } from "../types";
 import { logApiError } from "./logger";
+import { debugLog } from "./debugLog";
 import {
   beginApiActivity,
   setLiveActivityState,
@@ -1525,21 +1526,27 @@ export async function generateAudio(
     isBg
   );
 
+  const ttsTimeoutMs = options?.isScript ? 15_000 : 12_000;
+
   const requestPromise = (async () => {
     const callTts = async (model: string): Promise<GeneratedAudio | undefined> => {
       // Send pure spoken text without English meta-instructions so TTS models never read prompts aloud.
-      const response = await getAI().models.generateContent({
-        model,
-        contents: [{ parts: [{ text: cleanText }] }],
-        config: {
-          responseModalities: [Modality.AUDIO],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: voiceConfig.voiceName },
+      const response = await callGenerateContentWithTimeout(
+        getAI(),
+        {
+          model,
+          contents: [{ parts: [{ text: cleanText }] }],
+          config: {
+            responseModalities: [Modality.AUDIO],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: voiceConfig.voiceName },
+              },
             },
           },
         },
-      });
+        ttsTimeoutMs
+      );
       const inlineData = response.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;
       if (!inlineData?.data) return undefined;
       return {
@@ -1552,6 +1559,11 @@ export async function generateAudio(
     try {
       for (const candidateModel of candidates) {
         try {
+          debugLog("GeminiTTS", `Calling ${candidateModel}`, {
+            len: cleanText.length,
+            isScript: Boolean(options?.isScript),
+            timeoutMs: ttsTimeoutMs,
+          });
           const audio = await callTts(candidateModel);
           if (audio) {
             resolvedTtsModel = candidateModel;
@@ -1572,8 +1584,15 @@ export async function generateAudio(
             console.warn(`TTS model "${candidateModel}" quota exceeded (429), trying next TTS model...`);
             continue;
           }
-          if (isModelNotFoundError(error) || isTransientUnavailableError(error) || isModelCompatibilityError(error)) {
-            ttsModelCooldownUntil.set(candidateModel, Date.now() + TTS_QUOTA_COOLDOWN_MS);
+          if (
+            isRequestTimeoutError(error) ||
+            isModelNotFoundError(error) ||
+            isTransientUnavailableError(error) ||
+            isModelCompatibilityError(error)
+          ) {
+            if (!isRequestTimeoutError(error)) {
+              ttsModelCooldownUntil.set(candidateModel, Date.now() + TTS_QUOTA_COOLDOWN_MS);
+            }
             console.warn(`TTS model "${candidateModel}" unavailable (${error?.status || error?.message}), trying next TTS model...`);
             continue;
           }

@@ -7,6 +7,36 @@ import {
   resolveBcp47Lang,
   SpeechSegment,
 } from './gemini';
+import { debugLog } from './debugLog';
+
+/**
+ * Safely attempts to resume an AudioContext with a strict timeout.
+ * On iOS/iPadOS WebKit, calling `await audioCtx.resume()` outside a synchronous
+ * user gesture can hang indefinitely (never resolving nor rejecting).
+ */
+export async function resumeAudioContextSafely(
+  audioCtx: AudioContext,
+  timeoutMs = 1500
+): Promise<boolean> {
+  if (!audioCtx || audioCtx.state === 'closed') return false;
+  if (audioCtx.state === 'running') return true;
+
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    const resumed = await Promise.race<boolean>([
+      audioCtx
+        .resume()
+        .then(() => audioCtx.state === 'running')
+        .catch(() => false),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(audioCtx.state === 'running'), timeoutMs);
+      }),
+    ]);
+    return resumed;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 export interface MinimalVoiceInfo {
   lang: string;
@@ -179,6 +209,8 @@ export class UnifiedTtsPlayer {
   private gainNode: GainNode | null = null;
   private audioSource: AudioBufferSourceNode | null = null;
   private sourceEnvelope: GainNode | null = null;
+  private speechWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
+  private playbackEndTimer: ReturnType<typeof setTimeout> | null = null;
   private playId = 0;
   private currentVolume = 100;
   private voicesListener: (() => void) | null = null;
@@ -200,8 +232,46 @@ export class UnifiedTtsPlayer {
     }
   }
 
+  private clearTimers() {
+    if (this.speechWatchdogTimer) {
+      clearTimeout(this.speechWatchdogTimer);
+      this.speechWatchdogTimer = null;
+    }
+    if (this.playbackEndTimer) {
+      clearTimeout(this.playbackEndTimer);
+      this.playbackEndTimer = null;
+    }
+  }
+
+  /**
+   * Synchronously creates and kicks off AudioContext.resume() during the active
+   * tap/click handler BEFORE any async network awaits so iPadOS/iOS WebKit
+   * unlocks WebAudio inside the user gesture window.
+   */
+  private ensureAudioContextUnlocked(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    try {
+      if (!this.audioContext || this.audioContext.state === 'closed') {
+        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+        if (!AudioCtx) return null;
+        this.audioContext = new AudioCtx();
+        const mainGainNode = this.audioContext.createGain();
+        mainGainNode.gain.value = this.currentVolume / 100;
+        mainGainNode.connect(this.audioContext.destination);
+        this.gainNode = mainGainNode;
+      }
+      if (this.audioContext.state !== 'running') {
+        this.audioContext.resume().catch(() => {});
+      }
+      return this.audioContext;
+    } catch {
+      return null;
+    }
+  }
+
   stop() {
     this.playId += 1;
+    this.clearTimers();
     const source = this.audioSource;
     const envelope = this.sourceEnvelope;
     const ctx = this.audioContext;
@@ -304,18 +374,38 @@ export class UnifiedTtsPlayer {
         utterance.voice = preferred;
       }
 
+      let started = false;
+      this.clearTimers();
+      // iPadOS WebKit may silently drop speechSynthesis.speak() when invoked asynchronously
+      // without firing onstart/onend/onerror — guard with a 2.5s start watchdog.
+      this.speechWatchdogTimer = setTimeout(() => {
+        if (this.playId === currentPlayId && !started) {
+          debugLog('TTS', 'Browser speechSynthesis did not start within 2.5s; unlocking', {
+            lang: targetLang,
+            len: seg.text.length,
+          }, 'warn');
+          window.speechSynthesis.cancel();
+          options.onPlayingChange?.(false);
+          options.onLoadingChange?.(false);
+        }
+      }, 2500);
+
       utterance.onstart = () => {
+        started = true;
+        this.clearTimers();
         if (this.playId === currentPlayId) {
           options.onLoadingChange?.(false);
           options.onPlayingChange?.(true);
         }
       };
       utterance.onend = () => {
+        this.clearTimers();
         if (this.playId === currentPlayId) {
           speakNext(index + 1);
         }
       };
       utterance.onerror = () => {
+        this.clearTimers();
         if (this.playId === currentPlayId) {
           options.onPlayingChange?.(false);
           options.onLoadingChange?.(false);
@@ -333,6 +423,13 @@ export class UnifiedTtsPlayer {
 
   private async playWithGeminiAi(currentPlayId: number, options: PlayTtsOptions): Promise<boolean> {
     options.onLoadingChange?.(true);
+    const t0 = Date.now();
+    debugLog('TTS', 'playWithGeminiAi start', {
+      isScript: Boolean(options.isScript),
+      lang: options.lang,
+      textLen: options.text.length,
+      ctxState: this.audioContext?.state || 'none',
+    });
     try {
       const generatedAudio = await generateAudio(
         options.text,
@@ -344,18 +441,22 @@ export class UnifiedTtsPlayer {
         }
       );
       if (this.playId !== currentPlayId) return false;
-      if (!generatedAudio?.data) return false;
-
-      if (!this.audioContext || this.audioContext.state === 'closed') {
-        this.audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
-        const mainGainNode = this.audioContext.createGain();
-        mainGainNode.gain.value = this.currentVolume / 100;
-        mainGainNode.connect(this.audioContext.destination);
-        this.gainNode = mainGainNode;
+      if (!generatedAudio?.data) {
+        debugLog('TTS', 'generateAudio returned empty', { elapsedMs: Date.now() - t0 }, 'warn');
+        return false;
       }
-      const audioContext = this.audioContext;
-      if (audioContext.state === 'suspended') {
-        await audioContext.resume();
+
+      const audioContext = this.ensureAudioContextUnlocked();
+      if (!audioContext) return false;
+      const resumed = await resumeAudioContextSafely(audioContext, 1500);
+      debugLog('TTS', 'AudioContext ready for playback', {
+        resumed,
+        ctxState: audioContext.state,
+        elapsedMs: Date.now() - t0,
+      });
+      if (!resumed || this.playId !== currentPlayId) {
+        debugLog('TTS', 'AudioContext remained suspended; falling back', { ctxState: audioContext.state }, 'warn');
+        return false;
       }
 
       const audioBuffer = await decodeAndSmoothAudio(audioContext, generatedAudio);
@@ -376,7 +477,8 @@ export class UnifiedTtsPlayer {
         envelopeGain.connect(audioContext.destination);
       }
 
-      source.onended = () => {
+      const finishPlayback = () => {
+        this.clearTimers();
         try {
           source.disconnect();
           envelopeGain.disconnect();
@@ -390,12 +492,26 @@ export class UnifiedTtsPlayer {
         }
       };
 
+      source.onended = finishPlayback;
+
       this.audioSource = source;
       this.sourceEnvelope = envelopeGain;
       options.onFallbackToBrowser?.(false);
       options.onLoadingChange?.(false);
       options.onPlayingChange?.(true);
       source.start(now);
+
+      // Safety fallback in case iPadOS WebKit drops source.onended
+      this.clearTimers();
+      this.playbackEndTimer = setTimeout(() => {
+        if (this.playId === currentPlayId && this.audioSource === source) {
+          debugLog('TTS', 'Playback safety timer triggered (onended missed)', {
+            durationSec: Number(audioBuffer.duration.toFixed(2)),
+          }, 'warn');
+          finishPlayback();
+        }
+      }, Math.ceil(audioBuffer.duration * 1000) + 1500);
+
       return true;
     } catch (error) {
       console.warn('Gemini AI TTS playback failed:', error);
@@ -410,6 +526,8 @@ export class UnifiedTtsPlayer {
   async play(options: PlayTtsOptions): Promise<void> {
     this.stop();
     this.setVolume(options.volume);
+    // Synchronously unlock WebAudio inside the click/tap gesture before any async fetch
+    this.ensureAudioContextUnlocked();
     const currentPlayId = this.playId;
     const segments: SpeechSegment[] =
       options.browserSegments && options.browserSegments.length > 0
