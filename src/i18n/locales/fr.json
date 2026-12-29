@@ -131,7 +131,8 @@
     "stop": "Arrêter l'audio",
     "tts_fallback_notice": "Quota vocal IA temporairement atteint ; bascule vers la voix rapide du navigateur",
     "teacher_tip": "Prononce « {{word}} » à voix haute en articulant bien chaque syllabe !",
-    "listen_example": "Lire l’exemple"
+    "listen_example": "Lire l’exemple",
+    "tts_no_voice_notice": "La limite de voix IA est temporairement atteinte et aucune voix système n'est installée pour cette langue sur cet appareil."
   },
   "speaking": {
     "title": "Test Oral en Temps Réel",
@@ -174,7 +175,8 @@
     "analyzing_speech": "Analyse de ta prononciation et de ton épellation...",
     "recording_speech": "Enregistrement… marque une pause ou clique ci-dessous",
     "done_speaking_btn": "J'ai fini de parler",
-    "heard_prefix": "Entendu :"
+    "heard_prefix": "Entendu :",
+    "hint_example_label": "Indice d'exemple"
   },
   "written": {
     "title": "Test Écrit",
@@ -217,7 +219,8 @@
       "forbidden": "Autorisation Google Agenda manquante. Réautorisez en cochant l’accès Agenda.",
       "failed": "Échec de la synchronisation avec Google Agenda. Cliquez ci-dessous pour réessayer.",
       "reauth_button": "Réautoriser et enregistrer",
-      "retry_button": "Réessayer l’enregistrement"
+      "retry_button": "Réessayer l’enregistrement",
+      "connect_and_save": "Connecter Google Agenda et enregistrer"
     },
     "hero_congrats": "Bravo ! Défi vocabulaire terminé",
     "mastery_summary": "{{mastered}} / {{total}} mots maîtrisés — encore {{weak}} à consolider !",
@@ -259,7 +262,9 @@
       "calendar_auth_confirm": "Autorisation requise pour l'agenda. Autoriser maintenant ?",
       "calendar_forbidden": "Échec de l'enregistrement. Veuillez vous assurer d'avoir coché la case d'autorisation 'Afficher et modifier les événements sur tous vos agendas' lors de la connexion.",
       "save_calendar_success": "Résultat enregistré avec succès dans Google Calendar !",
-      "save_calendar_failed": "Échec de l'enregistrement. Vérifiez les permissions."
+      "save_calendar_failed": "Échec de l'enregistrement. Vérifiez les permissions.",
+      "logout_confirm_local": "Se déconnecter et revenir à l'accueil ?\n(Votre session Google sera déconnectée, mais la clé API mémorisée dans ce navigateur sera conservée.)",
+      "logout_confirm_session": "Se déconnecter ?\nEn mode « Cette session uniquement », la clé API temporaire sera effacée avant de revenir à l'accueil."
     },
     "footer": {
       "privacy": "Confidentialité",
@@ -307,22 +312,26 @@
       "enthusiastic": {
         "name": "Enthousiaste",
         "desc": "Kore (Clair)",
-        "icon": "🌟"
+        "icon": "🌟",
+        "tone": "Énergique et chaleureux pour encourager l'enfant"
       },
       "strict": {
         "name": "Strict",
         "desc": "Fenrir (Grave)",
-        "icon": "🧐"
+        "icon": "🧐",
+        "tone": "Clair et structuré, axé sur l'orthographe"
       },
       "socratic": {
         "name": "Socratique",
         "desc": "Charon (Sage)",
-        "icon": "🤔"
+        "icon": "🤔",
+        "tone": "Doux et patient pour guider pas à pas"
       },
       "humorous": {
         "name": "Humoristique",
         "desc": "Puck (Joyeux)",
-        "icon": "😂"
+        "icon": "😂",
+        "tone": "Léger et ludique pour détendre la séance"
       }
     },
     "save": "Enregistrer et commencer",
@@ -341,7 +350,7 @@
     },
     "tier1_badge": "Étape 1 · Parents",
     "tier2_badge": "Expérience",
-    "tier2_title": "Style du professeur et voix",
+    "tier2_title": "Voix du professeur et audio",
     "tier3_title": "Modèles avancés et synchronisation",
     "tier3_expand": "Afficher les réglages avancés",
     "tier3_collapse": "Masquer les réglages avancés",
@@ -350,7 +359,66 @@
     "hide_key": "Masquer la clé",
     "preview_voice": "Écouter",
     "test_volume": "Tester le son",
-    "auto_summary_short": "Auto-optimisé"
+    "auto_summary_short": "Auto-optimisé",
+    "description_local": "Mode local : vos réglages et votre clé restent uniquement dans ce navigateur.",
+    "description_cloud": "Google Drive activé : la sauvegarde est aussi synchronisée sur votre cloud privé.",
+    "verified_live_badge": "Clé vérifiée",
+    "invalid_key_badge": "Clé invalide ou hors ligne",
+    "reverify_key": "Revérifier la clé",
+    "clear_local_key": "Effacer la clé locale",
+    "clear_local_key_confirm": "Supprimer la clé API Gemini enregistrée dans ce navigateur et revenir à l'accueil ?",
+    "storage_mode": {
+      "title": "Stockage de la clé",
+      "local_title": "Mémoriser dans ce navigateur (recommandé)",
+      "local_desc": "Pas besoin de la ressaisir (localStorage)",
+      "session_title": "Cette session uniquement",
+      "session_desc": "Effacée à la fermeture de l'onglet (ordinateur partagé)"
+    },
+    "voice_title": "Voix du professeur (6 voix natives Gemini)",
+    "voice_preview_note": "Extraits préenregistrés lus instantanément sans consommer de quota API",
+    "voice_browser_note": "Utilisée pour la voix IA et l'oral ; les cartes utilisent la voix rapide du navigateur",
+    "voices": {
+      "Kore": {
+        "tag": "Femme claire",
+        "desc": "Nette et naturelle (par défaut)"
+      },
+      "Aoede": {
+        "tag": "Femme douce",
+        "desc": "Chaleureuse et apaisante"
+      },
+      "Zephyr": {
+        "tag": "Femme vive",
+        "desc": "Lumineuse et dynamique"
+      },
+      "Puck": {
+        "tag": "Homme enjoué",
+        "desc": "Amical et expressif"
+      },
+      "Charon": {
+        "tag": "Homme posé",
+        "desc": "Calme, clair et pédagogue"
+      },
+      "Fenrir": {
+        "tag": "Homme assuré",
+        "desc": "Grave, stable et précis"
+      }
+    },
+    "google_optional": {
+      "badge": "Facultatif",
+      "title": "Intégration Google (choix indépendant)",
+      "subtitle": "Toutes les fonctions d'apprentissage fonctionnent sans Google. Activez Drive ou Agenda séparément selon vos besoins.",
+      "disconnect": "Déconnecter Google",
+      "drive_title": "Synchronisation Google Drive",
+      "drive_desc": "Sauvegarde vos réglages et votre clé dans votre espace privé Drive.",
+      "calendar_title": "Suivi automatique Google Agenda",
+      "calendar_desc": "Enregistre scores, durée et mots à revoir dans votre agenda dédié.",
+      "status_authorized": "Autorisé",
+      "status_needs_auth": "Autorisation requise",
+      "status_not_connected": "Désactivé",
+      "connect_drive": "Autoriser Drive",
+      "connect_calendar": "Autoriser Agenda"
+    },
+    "tier4_title": "Paramètres avancés des modèles Gemini"
   },
   "mic_check": {
     "title": "Vérification du micro",
@@ -408,6 +476,87 @@
         "title": "Impossible de terminer la requête",
         "desc": "Une erreur inattendue s'est produite lors de l'appel à l'IA. Réessayez ou vérifiez votre clé API dans les paramètres."
       }
+    }
+  },
+  "onboarding": {
+    "no_login_badge": "Sans compte Google requis",
+    "free_key_title": "Commencez avec une clé API Gemini gratuite (sans frais)",
+    "free_key_desc": "Créez une clé gratuite dans Google AI Studio sans carte bancaire : en cas de limite atteinte, l'accès se met en pause sans jamais facturer.",
+    "get_free_key_link": "Obtenir une clé gratuite",
+    "session_only_label": "Pour cette session uniquement (effacée à la fermeture de l'onglet)",
+    "session_only_active_hint": "Clé stockée dans sessionStorage et supprimée à la fermeture (idéal sur ordinateur partagé).",
+    "local_storage_hint": "Par défaut, enregistrée uniquement dans votre navigateur (localStorage), jamais sur nos serveurs.",
+    "verifying_key": "Vérification de la clé...",
+    "start_button": "Vérifier et commencer",
+    "how_to_get_key_title": "Première visite ? Obtenir une clé gratuite en 3 étapes",
+    "guide_step_1": "Ouvrez Google AI Studio via le lien « Obtenir une clé gratuite ».",
+    "guide_step_2": "Cliquez sur « Create API key » sur un projet gratuit (sans activer la facturation).",
+    "guide_step_3": "Copiez la clé commençant par AIzaSy... et collez-la ci-dessus.",
+    "google_optional_prompt": "Déjà sauvegardé sur Google Drive ?",
+    "google_restore_button": "Charger depuis Google",
+    "drive_no_backup_found": "Aucune sauvegarde tutorxyz trouvée sur votre Google Drive. Saisissez votre clé API ci-dessus.",
+    "drive_restore_failed": "Impossible de lire Google Drive. Réessayez ou saisissez votre clé API ci-dessus.",
+    "local_privacy_note": "Votre clé API se connecte directement de votre navigateur à Google Gemini. Google est entièrement facultatif.",
+    "google_optional_section_title": "Intégration Google (facultative, réglable à tout moment)",
+    "google_drive_short": "Synchronisation Google Drive",
+    "google_drive_short_desc": "Sauvegardez vos réglages dans votre dossier privé Drive entre appareils.",
+    "google_calendar_short": "Suivi Google Agenda",
+    "google_calendar_short_desc": "Enregistrez vos scores et mots à revoir dans un agenda dédié.",
+    "api_usage_title": "Où votre clé API Gemini est-elle utilisée ?",
+    "api_usage_led_hint": "Le voyant LED Gemini en haut à droite clignote à chaque appel API",
+    "api_usage": {
+      "vocab": {
+        "title": "Listes de vocabulaire",
+        "desc": "1 appel pour générer un thème, analyser un texte ou compléter une liste."
+      },
+      "ocr": {
+        "title": "Photo / image",
+        "desc": "1 appel multimodal pour lire les mots d'un cahier ou d'une feuille."
+      },
+      "tts": {
+        "title": "Voix IA des cartes",
+        "desc": "Synthèse vocale IA ; la « Voix rapide » du navigateur consomme 0 quota."
+      },
+      "speaking": {
+        "title": "Test oral en direct",
+        "desc": "Connexion audio en direct + reconnaissance vocale à chaque réponse."
+      },
+      "written": {
+        "title": "Test écrit",
+        "desc": "1 appel au début pour créer le QCM et les textes à trous."
+      }
+    }
+  },
+  "api_led": {
+    "tooltip_prefix": "État de l'API Gemini",
+    "panel_title": "Indicateur d'activité Gemini API",
+    "clear_stats": "Réinitialiser les compteurs",
+    "current_status": "État actuel",
+    "status_idle": "En veille (inactif)",
+    "status_active": "Appel à Gemini API en cours...",
+    "status_live": "Voix en direct connectée",
+    "status_live_streaming": "Flux vocal en direct...",
+    "status_rate_limited": "Limite temporaire Google",
+    "status_error": "Erreur lors du dernier appel",
+    "stat_text": "Texte/Img",
+    "stat_tts": "Voix IA",
+    "stat_asr": "Écoute",
+    "stat_live": "Direct",
+    "recent_title": "Activité récente",
+    "recent_empty": "Aucun appel Gemini API durant cette session.",
+    "led_legend": "Ambre clignotant = requête · Vert = session vocale",
+    "ops": {
+      "listAvailableModels": "Lister les modèles",
+      "validateApiKey": "Valider la clé API",
+      "generateVocabulary": "Générer le vocabulaire",
+      "extractWordsFromImage": "Lire les mots sur l'image",
+      "extractWordsFromText": "Extraire les mots du texte",
+      "fillWordDetails": "Compléter traductions",
+      "generateAudio": "Synthétiser voix IA",
+      "prefetchAudio": "Précharger l'audio",
+      "transcribeStudentSpeakingTurn": "Transcrire la prononciation",
+      "generateWrittenTest": "Générer le test écrit",
+      "liveSession": "Session orale en direct"
     }
   }
 }

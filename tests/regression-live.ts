@@ -7,8 +7,11 @@ import {
   extractWordsFromText,
   generateWrittenTest,
   startLiveSpeakingSession,
+  buildLocalTeacherScript,
+  resolveBcp47Lang,
   LiveWordResult,
 } from '../src/services/gemini';
+import { formatQuestionForTts } from '../src/services/ttsPlayer';
 import { TeacherStyle, Word } from '../src/types';
 
 // Load .env.local then .env for convenient local runs without affecting CI env vars
@@ -420,6 +423,22 @@ async function runLanguageRegression(lang: string, style: TeacherStyle, skipWrit
         name: 'generateWrittenTest (MC + Fill-in-the-blank schema)',
         passed: validQuestions,
         detail: `generated ${questions.length} questions (${questions.map((q) => q.type).join(', ')})`,
+      });
+
+      // Verify TTS formatting & language routing for both flashcard teacher script and written questions
+      const sampleScript = buildLocalTeacherScript(words[0], lang);
+      const scriptMatch = matchesExpectedScript(lang, sampleScript);
+      const formattedQuestions = questions.map((q) => formatQuestionForTts(q.question, lang));
+      const expectedBcp47 = resolveBcp47Lang(lang);
+      const ttsQuestionsValid = formattedQuestions.every(
+        (fq) =>
+          !fq.text.includes('___') &&
+          (fq.lang === 'en-US' || fq.lang === expectedBcp47)
+      );
+      checks.push({
+        name: `TTS script & written question language routing (${expectedBcp47})`,
+        passed: scriptMatch.ok && ttsQuestionsValid,
+        detail: `script=${scriptMatch.reason}, questions=${formattedQuestions.map((f) => f.lang).join(',')}`,
       });
     } catch (err: any) {
       checks.push({

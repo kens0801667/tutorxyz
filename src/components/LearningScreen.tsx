@@ -2,122 +2,38 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Volume2, ChevronRight, ChevronLeft, Loader2, Play, Zap, Sparkles, Square, X, Mic } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Word, TeacherStyle } from '../types';
+import { Word, TeacherStyle, TeacherVoice, AudioEngineMode } from '../types';
 import {
-  generateAudio,
-  prefetchAudio,
-  isTtsQuotaCooldownActive,
   buildLocalTeacherScript,
+  buildLocalTeacherScriptSegments,
+  resolveBcp47Lang,
+  SpeechSegment,
   getVoiceConfig,
-  GeneratedAudio,
 } from '../services/gemini';
+import { UnifiedTtsPlayer } from '../services/ttsPlayer';
 import { trackLearningAction } from '../services/analytics';
 
-/**
- * Decodes Gemini TTS audio (WAV/MP3/etc. or raw 16-bit PCM) and applies
- * anti-pop conditioning: cosine fade-in/fade-out, trailing spike suppression,
- * and zero-padded silence tail so browser resamplers never click/pop at EOF.
- */
-async function decodeAndSmoothAudio(
-  audioContext: AudioContext,
-  generated: GeneratedAudio
-): Promise<AudioBuffer> {
-  const binaryString = window.atob(generated.data);
-  const len = binaryString.length;
-  const bytes = new Uint8Array(len);
-  for (let i = 0; i < len; i++) {
-    bytes[i] = binaryString.charCodeAt(i);
-  }
-
-  const mime = (generated.mimeType || '').toLowerCase();
-  const isRiffWav =
-    len >= 4 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46;
-  const isContainerAudio =
-    isRiffWav ||
-    mime.includes('wav') ||
-    mime.includes('mpeg') ||
-    mime.includes('mp3') ||
-    mime.includes('ogg') ||
-    mime.includes('mp4') ||
-    mime.includes('webm');
-
-  let rawChannels: Float32Array[];
-  let sampleRate: number;
-
-  if (isContainerAudio) {
-    const decoded = await audioContext.decodeAudioData(bytes.buffer.slice(0));
-    sampleRate = decoded.sampleRate;
-    rawChannels = [];
-    for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
-      rawChannels.push(new Float32Array(decoded.getChannelData(ch)));
-    }
-  } else {
-    const rateMatch = mime.match(/rate=(\d+)/);
-    sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
-    const sampleCount = Math.floor(len / 2);
-    const view = new DataView(bytes.buffer, bytes.byteOffset, sampleCount * 2);
-    const pcm = new Float32Array(sampleCount);
-    for (let i = 0; i < sampleCount; i++) {
-      pcm[i] = view.getInt16(i * 2, true) / 32768.0;
-    }
-    rawChannels = [pcm];
-  }
-
-  const numSamples = rawChannels[0]?.length || 0;
-  const trimTailSamples =
-    !isContainerAudio && numSamples > Math.floor(sampleRate * 0.25) ? Math.floor(sampleRate * 0.015) : 0;
-  const effectiveLen = Math.max(0, numSamples - trimTailSamples);
-
-  const fadeInSamples = Math.min(Math.floor(sampleRate * 0.01), Math.floor(effectiveLen / 4));
-  const fadeOutSamples = Math.min(Math.floor(sampleRate * 0.05), Math.floor(effectiveLen / 3));
-  const silencePadSamples = Math.floor(sampleRate * 0.06);
-
-  const totalLen = Math.max(1, effectiveLen + silencePadSamples);
-  const smoothedBuffer = audioContext.createBuffer(rawChannels.length, totalLen, sampleRate);
-
-  for (let ch = 0; ch < rawChannels.length; ch++) {
-    const src = rawChannels[ch];
-    const dst = smoothedBuffer.getChannelData(ch);
-
-    for (let i = 0; i < effectiveLen; i++) {
-      dst[i] = src[i];
-    }
-
-    for (let i = 0; i < fadeInSamples; i++) {
-      const gain = 0.5 * (1 - Math.cos((Math.PI * i) / fadeInSamples));
-      dst[i] *= gain;
-    }
-
-    const fadeOutStart = effectiveLen - fadeOutSamples;
-    for (let i = 0; i < fadeOutSamples; i++) {
-      const gain = 0.5 * (1 + Math.cos((Math.PI * i) / fadeOutSamples));
-      dst[fadeOutStart + i] *= gain;
-    }
-  }
-
-  return smoothedBuffer;
-}
-
-/** Light visual helper: splits simple English words into readable vowel-anchored chunks for young spellers */
-function formatLetterGuide(word: string): string {
+/** Light visual helper: splits simple English words into readable vowel-anchored chunks for young spellers without ever dropping trailing consonants */
+export function formatLetterGuide(word: string): string {
   const clean = word.trim();
   if (!/^[a-zA-Z]+$/.test(clean) || clean.length <= 3) {
     return `${clean.length} letters`;
   }
-  const chunks = clean.match(/[^aeiouy]*[aeiouy]+(?:[^aeiouy](?![aeiouy]))?/gi);
-  if (chunks && chunks.length > 1) {
+  const chunks = clean.match(/[^aeiouy]*[aeiouy]+(?:[^aeiouy]+(?=$)|[^aeiouy](?![aeiouy]))?/gi);
+  if (chunks && chunks.length > 1 && chunks.join('').length === clean.length) {
     return chunks.join(' · ');
   }
   return clean.split('').join(' · ');
 }
 
-export type AudioEngineMode = 'ai' | 'browser';
+export type { AudioEngineMode };
 
 interface Props {
   words: Word[];
   onComplete: () => void;
   onRestart: () => void;
   teacherStyle: TeacherStyle;
+  teacherVoice?: TeacherVoice;
   volume: number;
   audioEngine?: AudioEngineMode;
   onAudioEngineChange?: (mode: AudioEngineMode) => void;
@@ -128,6 +44,7 @@ export function LearningScreen({
   onComplete,
   onRestart,
   teacherStyle,
+  teacherVoice,
   volume,
   audioEngine = 'ai',
   onAudioEngineChange,
@@ -137,213 +54,63 @@ export function LearningScreen({
   const [localAudioEngine, setLocalAudioEngine] = useState<AudioEngineMode>(audioEngine);
   const [isPlaying, setIsPlaying] = useState(false);
   const [loadingTarget, setLoadingTarget] = useState<'word' | 'script' | 'example' | null>(null);
-  const [ttsFallbackNotice, setTtsFallbackNotice] = useState(false);
+  const [ttsNotice, setTtsNotice] = useState<string | null>(null);
+  const ttsPlayerRef = useRef<UnifiedTtsPlayer | null>(null);
 
-  const audioSourceRef = useRef<AudioBufferSourceNode | null>(null);
-  const sourceEnvelopeRef = useRef<GainNode | null>(null);
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const gainNodeRef = useRef<GainNode | null>(null);
-  const playIdRef = useRef<number>(0);
+  useEffect(() => {
+    const player = new UnifiedTtsPlayer();
+    player.setVolume(volume);
+    ttsPlayerRef.current = player;
+    return () => {
+      player.dispose();
+      ttsPlayerRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     setLocalAudioEngine(audioEngine);
   }, [audioEngine]);
 
   useEffect(() => {
-    if (gainNodeRef.current) {
-      gainNodeRef.current.gain.value = volume / 100;
-    }
+    ttsPlayerRef.current?.setVolume(volume);
   }, [volume]);
 
   const word = words[currentIndex];
 
-  useEffect(() => {
-    if (localAudioEngine !== 'ai' || !word || isTtsQuotaCooldownActive()) return;
-    prefetchAudio(word.word, teacherStyle);
-  }, [currentIndex, word, teacherStyle, localAudioEngine]);
-
   const stopCurrentAudio = useCallback(() => {
-    playIdRef.current += 1;
-    const source = audioSourceRef.current;
-    const envelope = sourceEnvelopeRef.current;
-    const ctx = audioContextRef.current;
-    audioSourceRef.current = null;
-    sourceEnvelopeRef.current = null;
-
-    if (source) {
-      source.onended = null;
-      try {
-        if (envelope && ctx && ctx.state === 'running') {
-          const now = ctx.currentTime;
-          envelope.gain.cancelScheduledValues(now);
-          envelope.gain.setValueAtTime(envelope.gain.value, now);
-          envelope.gain.linearRampToValueAtTime(0, now + 0.015);
-          source.stop(now + 0.02);
-        } else {
-          source.stop();
-        }
-      } catch {
-        // ignore
-      }
-    }
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
+    ttsPlayerRef.current?.stop();
     setIsPlaying(false);
     setLoadingTarget(null);
   }, []);
 
-  useEffect(() => {
-    return () => {
-      stopCurrentAudio();
-      if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
-        audioContextRef.current.close().catch(() => {});
-      }
-    };
-  }, [stopCurrentAudio]);
-
-  const speakWithBrowserTTS = useCallback(
-    (text: string, currentPlayId: number, langOverride?: string) => {
-      if (playIdRef.current !== currentPlayId) return;
-      if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(text);
-
-        const voiceConfig = getVoiceConfig(teacherStyle);
-        const targetLang = langOverride || voiceConfig.lang;
-        utterance.lang = targetLang;
-        utterance.pitch = voiceConfig.pitch;
-        utterance.rate = voiceConfig.rate;
-        utterance.volume = volume / 100;
-
-        const voices = window.speechSynthesis.getVoices();
-        if (voices.length > 0) {
-          const prefix = targetLang.toLowerCase().split('-')[0];
-          const preferred =
-            voices.find((v) => v.lang.toLowerCase() === targetLang.toLowerCase()) ||
-            voices.find((v) => v.lang.toLowerCase().startsWith(prefix));
-          if (preferred) {
-            utterance.voice = preferred;
-          }
-        }
-
-        utterance.onstart = () => {
-          if (playIdRef.current === currentPlayId) {
-            setLoadingTarget(null);
-            setIsPlaying(true);
-          }
-        };
-        utterance.onend = () => {
-          if (playIdRef.current === currentPlayId) {
-            setIsPlaying(false);
-            setLoadingTarget(null);
-          }
-        };
-        utterance.onerror = () => {
-          if (playIdRef.current === currentPlayId) {
-            setIsPlaying(false);
-            setLoadingTarget(null);
-          }
-        };
-
-        setIsPlaying(true);
-        setLoadingTarget(null);
-        window.speechSynthesis.speak(utterance);
-      } else {
-        setIsPlaying(false);
-        setLoadingTarget(null);
-      }
-    },
-    [teacherStyle, volume]
-  );
-
   const playAudio = async (
     text: string,
     target: 'word' | 'script' | 'example',
-    langOverride?: string
+    langOverride?: string,
+    browserSegments?: SpeechSegment[]
   ) => {
-    stopCurrentAudio();
-    const currentPlayId = playIdRef.current;
+    const player = ttsPlayerRef.current;
+    if (!player) return;
 
-    if (localAudioEngine === 'browser') {
-      speakWithBrowserTTS(text, currentPlayId, langOverride);
-      return;
-    }
-
-    setLoadingTarget(target);
-
-    try {
-      const generatedAudio = await generateAudio(text, teacherStyle);
-      if (playIdRef.current !== currentPlayId) return;
-
-      if (generatedAudio?.data) {
-        if (!audioContextRef.current || audioContextRef.current.state === 'closed') {
-          audioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
-          const mainGainNode = audioContextRef.current.createGain();
-          mainGainNode.gain.value = volume / 100;
-          mainGainNode.connect(audioContextRef.current.destination);
-          gainNodeRef.current = mainGainNode;
-        }
-        const audioContext = audioContextRef.current;
-        if (audioContext.state === 'suspended') {
-          await audioContext.resume();
-        }
-
-        const audioBuffer = await decodeAndSmoothAudio(audioContext, generatedAudio);
-        if (playIdRef.current !== currentPlayId) return;
-
-        const source = audioContext.createBufferSource();
-        source.buffer = audioBuffer;
-
-        const envelopeGain = audioContext.createGain();
-        const now = audioContext.currentTime;
-        envelopeGain.gain.setValueAtTime(0.0001, now);
-        envelopeGain.gain.linearRampToValueAtTime(1.0, now + 0.008);
-
-        source.connect(envelopeGain);
-        if (gainNodeRef.current) {
-          envelopeGain.connect(gainNodeRef.current);
-        } else {
-          envelopeGain.connect(audioContext.destination);
-        }
-
-        source.onended = () => {
-          try {
-            source.disconnect();
-            envelopeGain.disconnect();
-          } catch {
-            // ignore
-          }
-          if (playIdRef.current === currentPlayId) {
-            setIsPlaying(false);
-            audioSourceRef.current = null;
-            sourceEnvelopeRef.current = null;
-          }
-        };
-
-        audioSourceRef.current = source;
-        sourceEnvelopeRef.current = envelopeGain;
-        setTtsFallbackNotice(false);
-        setLoadingTarget(null);
-        setIsPlaying(true);
-        source.start(now);
-      } else {
-        if (isTtsQuotaCooldownActive()) {
-          setTtsFallbackNotice(true);
-        }
-        speakWithBrowserTTS(text, currentPlayId, langOverride);
-      }
-    } catch (error) {
-      console.warn('Audio generation failed, using fallback:', error);
-      if (isTtsQuotaCooldownActive()) {
-        setTtsFallbackNotice(true);
-      }
-      speakWithBrowserTTS(text, currentPlayId, langOverride);
-    } finally {
-      if (playIdRef.current === currentPlayId) {
-        setLoadingTarget(null);
-      }
-    }
+    setTtsNotice(null);
+    await player.play({
+      text,
+      lang: langOverride || getVoiceConfig(teacherStyle).lang,
+      audioEngine: localAudioEngine,
+      teacherStyle,
+      teacherVoice,
+      volume,
+      isScript: target === 'script',
+      browserSegments,
+      onLoadingChange: (loading) => setLoadingTarget(loading ? target : null),
+      onPlayingChange: setIsPlaying,
+      onFallbackToBrowser: (used) => {
+        if (used) setTtsNotice(t('learning.tts_fallback_notice'));
+      },
+      onNoBrowserVoice: () => {
+        setTtsNotice(t('learning.tts_no_voice_notice'));
+      },
+    });
   };
 
   const handlePronounceWord = () => {
@@ -374,17 +141,19 @@ export function LearningScreen({
       teacherStyle,
     });
     const script = buildLocalTeacherScript(word, i18n.language);
-    const scriptLang =
-      i18n.language === 'zh-Hant' ? 'zh-TW' : i18n.language === 'zh-Hans' ? 'zh-CN' : i18n.language;
-    await playAudio(script, 'script', scriptLang);
+    const scriptLang = resolveBcp47Lang(i18n.language);
+    const segments = buildLocalTeacherScriptSegments(
+      word,
+      i18n.language,
+      getVoiceConfig(teacherStyle).lang
+    );
+    await playAudio(script, 'script', scriptLang, segments);
   };
 
   const toggleAudioEngine = (nextMode: AudioEngineMode) => {
     stopCurrentAudio();
     setLocalAudioEngine(nextMode);
-    if (nextMode === 'browser') {
-      setTtsFallbackNotice(false);
-    }
+    setTtsNotice(null);
     onAudioEngineChange?.(nextMode);
   };
 
@@ -577,12 +346,12 @@ export function LearningScreen({
         </p>
       </div>
 
-      {ttsFallbackNotice && localAudioEngine === 'ai' && (
+      {ttsNotice && (
         <div
           role="status"
           className="px-4 py-2.5 rounded-2xl bg-[#FFF4EC] border border-[#FFD7B8] text-[#6E3900] text-xs sm:text-sm font-medium text-center"
         >
-          {t('learning.tts_fallback_notice')}
+          {ttsNotice}
         </div>
       )}
 

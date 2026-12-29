@@ -7,14 +7,29 @@ import {
   ThinkingConfig,
   ThinkingLevel,
 } from "@google/genai";
-import { Word, TestQuestion, MultipleChoiceQuestion, FillInTheBlankQuestion, TeacherStyle } from "../types";
+import {
+  Word,
+  TestQuestion,
+  MultipleChoiceQuestion,
+  FillInTheBlankQuestion,
+  TeacherStyle,
+  TeacherVoice,
+  getDefaultVoiceForStyle,
+} from "../types";
 import { logApiError } from "./logger";
+import {
+  beginApiActivity,
+  setLiveActivityState,
+  pulseLiveActivity,
+  ApiActivityKind,
+} from "./apiActivity";
 import {
   LiveWordInput,
   LiveWordResult,
   LiveWordStateMachine,
   StudentSpeechReport,
   BlindGraderOutcome,
+  HintSnapshot,
   analyzeIncompleteSpellingInTranscript,
   detectUnambiguousPartialSpellingInTranscript,
   isPronunciationMatch,
@@ -26,7 +41,7 @@ export {
   detectUnambiguousPartialSpellingInTranscript,
   isPronunciationMatch,
 };
-export type { LiveWordInput, LiveWordResult, StudentSpeechReport, BlindGraderOutcome };
+export type { LiveWordInput, LiveWordResult, StudentSpeechReport, BlindGraderOutcome, HintSnapshot };
 
 export const AUTO_MODEL = "auto";
 
@@ -431,6 +446,7 @@ export async function listAvailableModels(
     return modelListCache.result;
   }
 
+  const finishActivity = beginApiActivity("models", "listAvailableModels");
   try {
     const ai = new GoogleGenAI({ apiKey: key });
     const controller = new AbortController();
@@ -464,10 +480,73 @@ export async function listAvailableModels(
       result,
     };
 
+    finishActivity("success", result.recommended.standard);
     return result;
   } catch (error) {
+    finishActivity(isQuotaExceededError(error) ? "rate_limited" : "error");
     console.error("Failed to list models:", error);
     return fallbacks;
+  }
+}
+
+export interface ApiKeyValidationResult {
+  valid: boolean;
+  models?: ModelListResult;
+  error?: ClassifiedGeminiError;
+}
+
+/**
+ * Actively validates a Gemini API key against Google's models.list endpoint.
+ * Unlike listAvailableModels (which silently falls back), this surfaces real auth/network/quota failures.
+ */
+export async function validateGeminiApiKey(apiKey: string): Promise<ApiKeyValidationResult> {
+  const key = apiKey.trim();
+  if (!key) {
+    return {
+      valid: false,
+      error: classifyGeminiError(new Error("API Key is missing")),
+    };
+  }
+
+  const finishActivity = beginApiActivity("models", "validateApiKey");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), MODEL_LIST_TIMEOUT_MS);
+
+  try {
+    const ai = new GoogleGenAI({ apiKey: key });
+    const allModels: RawModelInfo[] = [];
+    const pager = await ai.models.list({
+      config: {
+        pageSize: 100,
+        abortSignal: controller.signal,
+      },
+    });
+    for await (const m of pager) {
+      if (!m.name) continue;
+      allModels.push({
+        name: m.name.replace(/^models\//, ""),
+        supportedActions: m.supportedActions || [],
+      });
+      if (allModels.length >= 250) break;
+    }
+
+    const result = classifyAndRankModels(allModels);
+    modelListCache = {
+      apiKey: key,
+      fetchedAt: Date.now(),
+      result,
+    };
+    finishActivity("success", result.recommended.standard);
+    return { valid: true, models: result };
+  } catch (error: any) {
+    const isTimeout = controller.signal.aborted;
+    const classified = isTimeout
+      ? classifyGeminiError(new Error("REQUEST_TIMEOUT"))
+      : classifyGeminiError(error);
+    finishActivity(classified.category === "quota_exceeded" ? "rate_limited" : "error");
+    return { valid: false, error: classified };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -779,6 +858,8 @@ interface StandardContentOptions {
   timeoutMs?: number;
   signal?: AbortSignal;
   fastThinking?: boolean;
+  activityKind?: ApiActivityKind;
+  activityOp?: string;
 }
 
 async function generateStandardContent(
@@ -789,6 +870,8 @@ async function generateStandardContent(
     timeoutMs = STANDARD_REQUEST_TIMEOUT_MS,
     signal,
     fastThinking = true,
+    activityKind = "text",
+    activityOp = "generateContent",
   } = options;
 
   const ai = getAI();
@@ -796,6 +879,8 @@ async function generateStandardContent(
   if (userModelPreference === AUTO_MODEL && !modelListCache) {
     await resolveBestModels();
   }
+
+  const finishActivity = beginApiActivity(activityKind, activityOp, resolvedStandardModel);
 
   const invokeModel = async (model: string, attemptTimeoutMs = timeoutMs) => {
     const baseRequest = buildRequest(model);
@@ -862,10 +947,13 @@ async function generateStandardContent(
 
   let activeError: any;
   try {
-    return await invokeModel(primaryModel, primaryTimeoutMs);
+    const res = await invokeModel(primaryModel, primaryTimeoutMs);
+    finishActivity("success", primaryModel);
+    return res;
   } catch (error) {
     activeError = error;
     if (isUserAbortedError(activeError) || isInvalidApiKeyError(activeError)) {
+      finishActivity("error", primaryModel);
       throw activeError;
     }
 
@@ -877,10 +965,13 @@ async function generateStandardContent(
       console.warn(`Model "${primaryModel}" temporarily unavailable. Retrying once...`);
       await new Promise((r) => setTimeout(r, 1000));
       try {
-        return await invokeModel(primaryModel);
+        const retryRes = await invokeModel(primaryModel);
+        finishActivity("success", primaryModel);
+        return retryRes;
       } catch (retryError) {
         activeError = retryError;
         if (isUserAbortedError(activeError) || isInvalidApiKeyError(activeError)) {
+          finishActivity("error", primaryModel);
           throw activeError;
         }
       }
@@ -895,6 +986,7 @@ async function generateStandardContent(
           isQuotaExceededError(activeError)));
 
     if (!canFallback) {
+      finishActivity(isQuotaExceededError(activeError) ? "rate_limited" : "error", primaryModel);
       throw activeError;
     }
 
@@ -911,16 +1003,19 @@ async function generateStandardContent(
         const result = await invokeModel(fallbackModel);
         resolvedStandardModel = fallbackModel;
         console.info(`Switched active standard model to working fallback: "${fallbackModel}"`);
+        finishActivity("success", fallbackModel);
         return result;
       } catch (fallbackError) {
         lastError = fallbackError;
         if (isUserAbortedError(fallbackError) || isInvalidApiKeyError(fallbackError)) {
+          finishActivity("error", fallbackModel);
           throw fallbackError;
         }
         console.warn(`Fallback model "${fallbackModel}" failed:`, fallbackError);
       }
     }
 
+    finishActivity(isQuotaExceededError(lastError) ? "rate_limited" : "error", primaryModel);
     throw lastError;
   }
 }
@@ -985,7 +1080,7 @@ export async function generateVocabulary(
           },
         },
       }),
-      { signal }
+      { signal, activityKind: "text", activityOp: "generateVocabulary" }
     );
 
     const rawData = parseJsonResponse<any[]>(response, []);
@@ -1045,7 +1140,7 @@ export async function extractWordsFromImage(
           },
         },
       }),
-      { timeoutMs: IMAGE_REQUEST_TIMEOUT_MS, signal }
+      { timeoutMs: IMAGE_REQUEST_TIMEOUT_MS, signal, activityKind: "image", activityOp: "extractWordsFromImage" }
     );
 
     const rawData = parseJsonResponse<any[]>(response, []);
@@ -1099,7 +1194,7 @@ export async function extractWordsFromText(
           },
         },
       }),
-      { signal }
+      { signal, activityKind: "text", activityOp: "extractWordsFromText" }
     );
 
     const rawData = parseJsonResponse<any[]>(response, []);
@@ -1116,9 +1211,10 @@ export async function fillWordDetails(words: string[], lang: string): Promise<Wo
   if (words.length === 0) return [];
   try {
     const langName = getLangName(lang);
-    const response = await generateStandardContent((model) => ({
-      model,
-      contents: `Please provide ${langName} translation, part of speech, a simple practical example sentence, and its ${langName} translation for the following English words.
+    const response = await generateStandardContent(
+      (model) => ({
+        model,
+        contents: `Please provide ${langName} translation, part of speech, a simple practical example sentence, and its ${langName} translation for the following English words.
         Respond in a JSON array where each object contains:
         - word: English word
         - meaning: translation in ${langName}
@@ -1128,24 +1224,26 @@ export async function fillWordDetails(words: string[], lang: string): Promise<Wo
         
         Words:
         ${words.join("\n")}`,
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.ARRAY,
-          items: {
-            type: Type.OBJECT,
-            properties: {
-              word: { type: Type.STRING },
-              meaning: { type: Type.STRING },
-              pos: { type: Type.STRING },
-              exampleSentence: { type: Type.STRING },
-              exampleTranslation: { type: Type.STRING },
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                word: { type: Type.STRING },
+                meaning: { type: Type.STRING },
+                pos: { type: Type.STRING },
+                exampleSentence: { type: Type.STRING },
+                exampleTranslation: { type: Type.STRING },
+              },
+              required: ["word", "meaning", "pos", "exampleSentence", "exampleTranslation"],
             },
-            required: ["word", "meaning", "pos", "exampleSentence", "exampleTranslation"],
           },
         },
-      },
-    }));
+      }),
+      { activityKind: "text", activityOp: "fillWordDetails" }
+    );
 
     const rawData = parseJsonResponse<any[]>(response, []);
     return normalizeWordList(rawData);
@@ -1155,19 +1253,131 @@ export async function fillWordDetails(words: string[], lang: string): Promise<Wo
   }
 }
 
-export function getVoiceConfig(style: TeacherStyle) {
+export function getVoiceConfig(style: TeacherStyle, voice?: TeacherVoice) {
+  const voiceName: TeacherVoice = voice || getDefaultVoiceForStyle(style);
   switch (style) {
     case "enthusiastic":
-      return { voiceName: "Kore", lang: "en-US", pitch: 1.15, rate: 1.05 };
+      return { voiceName, lang: "en-US", pitch: 1.15, rate: 1.05 };
     case "strict":
-      return { voiceName: "Fenrir", lang: "en-GB", pitch: 0.85, rate: 0.95 };
+      return { voiceName, lang: "en-GB", pitch: 0.85, rate: 0.95 };
     case "socratic":
-      return { voiceName: "Charon", lang: "en-US", pitch: 1.0, rate: 0.9 };
+      return { voiceName, lang: "en-US", pitch: 1.0, rate: 0.9 };
     case "humorous":
-      return { voiceName: "Puck", lang: "en-US", pitch: 1.1, rate: 1.02 };
+      return { voiceName, lang: "en-US", pitch: 1.1, rate: 1.02 };
     default:
-      return { voiceName: "Kore", lang: "en-US", pitch: 1.0, rate: 1.0 };
+      return { voiceName, lang: "en-US", pitch: 1.0, rate: 1.0 };
   }
+}
+
+export function resolveBcp47Lang(lang: string): string {
+  const code = (lang || "").toLowerCase();
+  if (code.startsWith("ko")) return "ko-KR";
+  if (code.startsWith("ja")) return "ja-JP";
+  if (code.startsWith("zh-cn") || code.startsWith("zh-hans")) return "zh-CN";
+  if (code.startsWith("zh")) return "zh-TW";
+  if (code.startsWith("es")) return "es-ES";
+  if (code.startsWith("fr")) return "fr-FR";
+  if (code.startsWith("de")) return "de-DE";
+  if (code.startsWith("en-gb")) return "en-GB";
+  if (code.startsWith("en")) return "en-US";
+  return "zh-TW";
+}
+
+export interface SpeechSegment {
+  text: string;
+  lang: string;
+}
+
+/**
+ * Splits a teacher explanation script into clean language-tagged segments so browser TTS
+ * speaks English words/letters/examples in en-US and localized explanations in their exact native voice
+ * (preventing Windows zh-TW voices from mispronouncing Japanese kanji as Chinese).
+ */
+export function buildLocalTeacherScriptSegments(
+  word: Word,
+  lang: string,
+  englishLang = "en-US"
+): SpeechSegment[] {
+  const letters = word.word
+    .split("")
+    .filter((ch) => /[a-zA-Z]/.test(ch))
+    .join(", ");
+  const code = (lang || "").toLowerCase();
+  const nativeLang = resolveBcp47Lang(lang);
+
+  if (code.startsWith("ko")) {
+    return [
+      { text: `${word.word}. ${word.word}.`, lang: englishLang },
+      { text: "철자는", lang: nativeLang },
+      { text: `${letters}.`, lang: englishLang },
+      { text: `입니다. 뜻은 ${word.translation} 입니다. 예문.`, lang: nativeLang },
+      { text: `${word.exampleSentence}`, lang: englishLang },
+      { text: `${word.exampleTranslation}`, lang: nativeLang },
+    ].filter((s) => s.text.trim().length > 0);
+  }
+  if (code.startsWith("ja")) {
+    return [
+      { text: `${word.word}. ${word.word}.`, lang: englishLang },
+      { text: "スペルは", lang: nativeLang },
+      { text: `${letters}.`, lang: englishLang },
+      { text: `です。意味は、${word.translation}、です。例文。`, lang: nativeLang },
+      { text: `${word.exampleSentence}`, lang: englishLang },
+      { text: `${word.exampleTranslation}`, lang: nativeLang },
+    ].filter((s) => s.text.trim().length > 0);
+  }
+  if (code.startsWith("zh-cn") || code.startsWith("zh-hans")) {
+    return [
+      { text: `${word.word}. ${word.word}.`, lang: englishLang },
+      { text: "拼写是", lang: nativeLang },
+      { text: `${letters}.`, lang: englishLang },
+      { text: `意思是${word.translation}。例句：`, lang: nativeLang },
+      { text: `${word.exampleSentence}`, lang: englishLang },
+      { text: `${word.exampleTranslation}`, lang: nativeLang },
+    ].filter((s) => s.text.trim().length > 0);
+  }
+  if (code.startsWith("es")) {
+    return [
+      { text: `${word.word}. ${word.word}.`, lang: englishLang },
+      { text: "Se deletrea", lang: nativeLang },
+      { text: `${letters}.`, lang: englishLang },
+      { text: `Significa ${word.translation}. Ejemplo:`, lang: nativeLang },
+      { text: `${word.exampleSentence}`, lang: englishLang },
+      { text: `${word.exampleTranslation}`, lang: nativeLang },
+    ].filter((s) => s.text.trim().length > 0);
+  }
+  if (code.startsWith("fr")) {
+    return [
+      { text: `${word.word}. ${word.word}.`, lang: englishLang },
+      { text: "Cela s'épelle", lang: nativeLang },
+      { text: `${letters}.`, lang: englishLang },
+      { text: `Cela signifie ${word.translation}. Exemple :`, lang: nativeLang },
+      { text: `${word.exampleSentence}`, lang: englishLang },
+      { text: `${word.exampleTranslation}`, lang: nativeLang },
+    ].filter((s) => s.text.trim().length > 0);
+  }
+  if (code.startsWith("de")) {
+    return [
+      { text: `${word.word}. ${word.word}.`, lang: englishLang },
+      { text: "Buchstabiert", lang: nativeLang },
+      { text: `${letters}.`, lang: englishLang },
+      { text: `Das bedeutet ${word.translation}. Beispiel:`, lang: nativeLang },
+      { text: `${word.exampleSentence}`, lang: englishLang },
+      { text: `${word.exampleTranslation}`, lang: nativeLang },
+    ].filter((s) => s.text.trim().length > 0);
+  }
+  // Default: zh-Hant
+  return [
+    { text: `${word.word}. ${word.word}.`, lang: englishLang },
+    { text: "拼法是", lang: nativeLang },
+    { text: `${letters}.`, lang: englishLang },
+    { text: `意思是${word.translation}。例句：`, lang: nativeLang },
+    { text: `${word.exampleSentence}`, lang: englishLang },
+    { text: `${word.exampleTranslation}`, lang: nativeLang },
+  ].filter((s) => s.text.trim().length > 0);
+}
+
+function stripTrailingPunct(text: string): string {
+  return (text || "").trim().replace(/[.。!！?？]+$/, "");
 }
 
 /**
@@ -1180,28 +1390,30 @@ export function buildLocalTeacherScript(word: Word, lang: string): string {
     .split("")
     .filter((ch) => /[a-zA-Z]/.test(ch))
     .join(", ");
+  const exEn = stripTrailingPunct(word.exampleSentence);
+  const exTrans = stripTrailingPunct(word.exampleTranslation);
   const code = lang.toLowerCase();
 
   if (code.startsWith("ko")) {
-    return `${word.word}. ${word.word}. 철자는 ${letters} 입니다. 뜻은 ${word.translation} 입니다. 예문: ${word.exampleSentence}. ${word.exampleTranslation}.`;
+    return `${word.word}. ${word.word}. 철자는 ${letters} 입니다. 뜻은 ${word.translation} 입니다. 예문: ${exEn}. ${exTrans}.`;
   }
   if (code.startsWith("ja")) {
-    return `${word.word}。${word.word}。スペルは ${letters} です。意味は ${word.translation} です。例文：${word.exampleSentence}。${word.exampleTranslation}。`;
+    return `${word.word}. ${word.word}. スペルは ${letters} です。意味は、${word.translation}、です。例文：${exEn}. ${exTrans}。`;
   }
   if (code.startsWith("zh-cn") || code.startsWith("zh-hans")) {
-    return `${word.word}，${word.word}。拼写是 ${letters}。意思是${word.translation}。例句：${word.exampleSentence}。${word.exampleTranslation}。`;
+    return `${word.word}，${word.word}。拼写是 ${letters}。意思是${word.translation}。例句：${exEn}. ${exTrans}。`;
   }
   if (code.startsWith("es")) {
-    return `${word.word}. ${word.word}. Se deletrea ${letters}. Significa ${word.translation}. Ejemplo: ${word.exampleSentence}. ${word.exampleTranslation}.`;
+    return `${word.word}. ${word.word}. Se deletrea ${letters}. Significa ${word.translation}. Ejemplo: ${exEn}. ${exTrans}.`;
   }
   if (code.startsWith("fr")) {
-    return `${word.word}. ${word.word}. Cela s'épelle ${letters}. Cela signifie ${word.translation}. Exemple : ${word.exampleSentence}. ${word.exampleTranslation}.`;
+    return `${word.word}. ${word.word}. Cela s'épelle ${letters}. Cela signifie ${word.translation}. Exemple : ${exEn}. ${exTrans}.`;
   }
   if (code.startsWith("de")) {
-    return `${word.word}. ${word.word}. Buchstabiert ${letters}. Das bedeutet ${word.translation}. Beispiel: ${word.exampleSentence}. ${word.exampleTranslation}.`;
+    return `${word.word}. ${word.word}. Buchstabiert ${letters}. Das bedeutet ${word.translation}. Beispiel: ${exEn}. ${exTrans}.`;
   }
   // Default: zh-Hant
-  return `${word.word}，${word.word}。拼法是 ${letters}。意思是${word.translation}。例句：${word.exampleSentence}。${word.exampleTranslation}。`;
+  return `${word.word}，${word.word}。拼法是 ${letters}。意思是${word.translation}。例句：${exEn}. ${exTrans}。`;
 }
 
 export async function generateTeacherScript(word: string, meaning: string, lang: string): Promise<string> {
@@ -1218,8 +1430,8 @@ export async function generateTeacherScript(word: string, meaning: string, lang:
   }
 }
 
-function getAudioCacheKey(text: string, teacherStyle: TeacherStyle): string {
-  return `${resolvedTtsModel}|${teacherStyle}|${text}`;
+function getAudioCacheKey(text: string, voiceName: TeacherVoice, langTag = "en-US"): string {
+  return `${resolvedTtsModel}|${voiceName}|${langTag}|${text}`;
 }
 
 function setAudioCache(key: string, audio: GeneratedAudio) {
@@ -1230,22 +1442,50 @@ function setAudioCache(key: string, audio: GeneratedAudio) {
   audioCache.set(key, audio);
 }
 
-export function getCachedAudio(text: string, teacherStyle: TeacherStyle = "enthusiastic"): GeneratedAudio | undefined {
+export function getCachedAudio(
+  text: string,
+  teacherStyle: TeacherStyle = "enthusiastic",
+  teacherVoice?: TeacherVoice,
+  langTag = "en-US"
+): GeneratedAudio | undefined {
   const cleanText = text.replace(/[*_#`]/g, "").trim();
   if (!cleanText) return undefined;
-  return audioCache.get(getAudioCacheKey(cleanText, teacherStyle));
+  const voiceName = getVoiceConfig(teacherStyle, teacherVoice).voiceName;
+  return audioCache.get(getAudioCacheKey(cleanText, voiceName, langTag));
 }
 
 const TTS_QUOTA_COOLDOWN_MS = 60_000;
-let ttsQuotaCooldownUntil = 0;
+const ttsModelCooldownUntil = new Map<string, number>();
+
+function getOrderedTtsCandidates(): string[] {
+  const fromCache = modelListCache?.result.tts || [];
+  const all = [resolvedTtsModel, ...fromCache, ...FALLBACK_TTS_MODELS];
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const m of all) {
+    if (m && !seen.has(m)) {
+      seen.add(m);
+      unique.push(m);
+    }
+  }
+  return unique;
+}
+
+function isTtsModelCoolingDown(model: string): boolean {
+  const until = ttsModelCooldownUntil.get(model) || 0;
+  return Date.now() < until;
+}
 
 export function isTtsQuotaCooldownActive(): boolean {
-  return Date.now() < ttsQuotaCooldownUntil;
+  const candidates = getOrderedTtsCandidates();
+  return candidates.length > 0 && candidates.every((m) => isTtsModelCoolingDown(m));
 }
 
 export async function generateAudio(
   text: string,
-  teacherStyle: TeacherStyle = "enthusiastic"
+  teacherStyle: TeacherStyle = "enthusiastic",
+  teacherVoice?: TeacherVoice,
+  options?: { background?: boolean; lang?: string; isScript?: boolean }
 ): Promise<GeneratedAudio | undefined> {
   if (!text || text.trim() === "") return undefined;
 
@@ -1260,24 +1500,35 @@ export async function generateAudio(
     }
   }
 
-  const cacheKey = getAudioCacheKey(cleanText, teacherStyle);
-  const cached = audioCache.get(cacheKey);
-  if (cached) return cached;
-
-  if (isTtsQuotaCooldownActive()) {
+  const voiceConfig = getVoiceConfig(teacherStyle, teacherVoice);
+  const langTag = options?.lang ? resolveBcp47Lang(options.lang) : "en-US";
+  const candidates = getOrderedTtsCandidates().filter((m) => !isTtsModelCoolingDown(m));
+  if (candidates.length === 0) {
     return undefined;
   }
+
+  const primaryTtsModel = candidates[0];
+  const cacheKey = getAudioCacheKey(cleanText, voiceConfig.voiceName, langTag);
+  const cached = audioCache.get(cacheKey);
+  if (cached) return cached;
 
   const existingRequest = inFlightAudio.get(cacheKey);
   if (existingRequest) return existingRequest;
 
-  const voiceConfig = getVoiceConfig(teacherStyle);
+  const isBg = Boolean(options?.background);
+  const finishActivity = beginApiActivity(
+    "tts",
+    isBg ? "prefetchAudio" : "generateAudio",
+    primaryTtsModel,
+    isBg
+  );
 
   const requestPromise = (async () => {
     const callTts = async (model: string): Promise<GeneratedAudio | undefined> => {
+      // Send pure spoken text without English meta-instructions so TTS models never read prompts aloud.
       const response = await getAI().models.generateContent({
         model,
-        contents: [{ parts: [{ text: `Read aloud clearly: ${cleanText}` }] }],
+        contents: [{ parts: [{ text: cleanText }] }],
         config: {
           responseModalities: [Modality.AUDIO],
           speechConfig: {
@@ -1295,33 +1546,50 @@ export async function generateAudio(
       };
     };
 
+    let lastError: any = null;
     try {
-      const audio = await callTts(resolvedTtsModel);
-      if (audio) setAudioCache(cacheKey, audio);
-      return audio;
-    } catch (error: any) {
-      if (isQuotaExceededError(error)) {
-        ttsQuotaCooldownUntil = Date.now() + TTS_QUOTA_COOLDOWN_MS;
-      }
-      if (isModelNotFoundError(error)) {
-        const refreshed = await listAvailableModels(undefined, true);
-        const fallback = refreshed.tts.find((m) => m !== resolvedTtsModel) || FALLBACK_TTS_MODELS[FALLBACK_TTS_MODELS.length - 1];
-        if (fallback && fallback !== resolvedTtsModel) {
-          try {
-            resolvedTtsModel = fallback;
-            const retryAudio = await callTts(resolvedTtsModel);
-            if (retryAudio) setAudioCache(getAudioCacheKey(cleanText, teacherStyle), retryAudio);
-            return retryAudio;
-          } catch (retryErr) {
-            if (isQuotaExceededError(retryErr)) {
-              ttsQuotaCooldownUntil = Date.now() + TTS_QUOTA_COOLDOWN_MS;
-            }
-            logApiError("Gemini", "generateAudio::fallback", retryErr, { textLen: cleanText.length, teacherStyle, model: resolvedTtsModel });
+      for (const candidateModel of candidates) {
+        try {
+          const audio = await callTts(candidateModel);
+          if (audio) {
+            resolvedTtsModel = candidateModel;
+            setAudioCache(getAudioCacheKey(cleanText, voiceConfig.voiceName, langTag), audio);
+            setAudioCache(cacheKey, audio);
+            finishActivity("success", candidateModel);
+            return audio;
           }
+        } catch (error: any) {
+          lastError = error;
+          if (isInvalidApiKeyError(error)) {
+            finishActivity("error", candidateModel);
+            logApiError("Gemini", "generateAudio", error, { textLen: cleanText.length, teacherStyle, teacherVoice: voiceConfig.voiceName, model: candidateModel });
+            return undefined;
+          }
+          if (isQuotaExceededError(error)) {
+            ttsModelCooldownUntil.set(candidateModel, Date.now() + TTS_QUOTA_COOLDOWN_MS);
+            console.warn(`TTS model "${candidateModel}" quota exceeded (429), trying next TTS model...`);
+            continue;
+          }
+          if (isModelNotFoundError(error) || isTransientUnavailableError(error) || isModelCompatibilityError(error)) {
+            ttsModelCooldownUntil.set(candidateModel, Date.now() + TTS_QUOTA_COOLDOWN_MS);
+            console.warn(`TTS model "${candidateModel}" unavailable (${error?.status || error?.message}), trying next TTS model...`);
+            continue;
+          }
+          // Non-retriable error
+          break;
         }
       }
-      logApiError("Gemini", "generateAudio", error, { textLen: cleanText.length, teacherStyle, model: resolvedTtsModel });
-      console.warn("Gemini TTS API failed (likely quota exceeded or model unavailable), falling back to browser TTS.");
+
+      finishActivity(isQuotaExceededError(lastError) ? "rate_limited" : "error", primaryTtsModel);
+      if (lastError) {
+        logApiError("Gemini", "generateAudio", lastError, {
+          textLen: cleanText.length,
+          teacherStyle,
+          teacherVoice: voiceConfig.voiceName,
+          model: primaryTtsModel,
+        });
+      }
+      console.warn("All Gemini TTS models unavailable or quota exceeded, falling back to browser TTS.");
       return undefined;
     } finally {
       inFlightAudio.delete(cacheKey);
@@ -1335,9 +1603,13 @@ export async function generateAudio(
 /**
  * Silently preloads flashcard audio in the background so playback starts immediately on click.
  */
-export function prefetchAudio(text: string, teacherStyle: TeacherStyle = "enthusiastic"): void {
+export function prefetchAudio(
+  text: string,
+  teacherStyle: TeacherStyle = "enthusiastic",
+  teacherVoice?: TeacherVoice
+): void {
   if (!text || !text.trim() || isTtsQuotaCooldownActive()) return;
-  generateAudio(text, teacherStyle).catch(() => {});
+  generateAudio(text, teacherStyle, teacherVoice, { background: true }).catch(() => {});
 }
 
 export async function evaluateSpeakingDialog(
@@ -1389,7 +1661,7 @@ export interface LiveSpeakingSessionHandle {
   startOpening: () => void;
   submitAudioTurn: (pcm16Bytes: Uint8Array, sampleRate?: number) => Promise<BlindGraderOutcome | null>;
   requestRepeat: () => void;
-  requestHint: () => void;
+  requestHint: () => HintSnapshot | null;
   skipCurrentWord: (feedback?: string) => BlindGraderOutcome | null;
 }
 
@@ -1511,6 +1783,7 @@ CRITICAL ANTI-CORRECTION RULES:
 - DO NOT auto-correct, DO NOT use English dictionary spelling knowledge, and DO NOT insert any letter you did not explicitly hear spoken!
 - Even if heardWord is "subject" or "schedule", transcribe heardLetters purely from the audio phonemes — nonsense or incomplete sequences like ["S","U","B","S","U","B"] or ["S","C","H","D","U","L","E"] MUST be preserved verbatim!`;
 
+  const finishActivity = beginApiActivity("asr", "transcribeStudentSpeakingTurn", orderedCandidates[0]);
   let lastError: any = null;
   for (const model of orderedCandidates.slice(0, 4)) {
     const baseRequest: Parameters<GoogleGenAI["models"]["generateContent"]>[0] = {
@@ -1580,6 +1853,7 @@ CRITICAL ANTI-CORRECTION RULES:
             .filter(Boolean)
         : [];
 
+      finishActivity("success", model);
       return {
         heardWord: String(parsed.heardWord || "").trim(),
         heardLetters,
@@ -1587,13 +1861,17 @@ CRITICAL ANTI-CORRECTION RULES:
       };
     } catch (error) {
       lastError = error;
-      if (isInvalidApiKeyError(error)) throw error;
+      if (isInvalidApiKeyError(error)) {
+        finishActivity("error", model);
+        throw error;
+      }
       console.warn(
         `Stateless ASR model "${model}" failed (${(error as any)?.status || (error as any)?.message || "error"}), trying next...`
       );
     }
   }
 
+  finishActivity(isQuotaExceededError(lastError) ? "rate_limited" : "error");
   logApiError("Gemini", "transcribeStudentSpeakingTurn", lastError, { lang });
   throw lastError || new Error("Speech transcription failed");
 }
@@ -1602,7 +1880,8 @@ export async function startLiveSpeakingSession(
   words: LiveWordInput[],
   teacherStyle: TeacherStyle,
   lang: string,
-  callbacks: LiveSpeakingCallbacks
+  callbacks: LiveSpeakingCallbacks,
+  teacherVoice?: TeacherVoice
 ): Promise<LiveSpeakingSessionHandle> {
   if (userLiveModelPreference === AUTO_MODEL && !modelListCache) {
     await resolveBestModels();
@@ -1651,6 +1930,7 @@ ${stylePrompt}`;
       model: resolvedLiveModel,
       callbacks: {
         onopen: () => {
+          setLiveActivityState(true, resolvedLiveModel);
           console.log(`Live voice broadcaster opened with model: ${resolvedLiveModel}`);
         },
         onmessage: (message: LiveServerMessage) => {
@@ -1659,6 +1939,7 @@ ${stylePrompt}`;
             for (const part of parts) {
               const base64Audio = part.inlineData?.data;
               if (base64Audio) {
+                pulseLiveActivity();
                 callbacks.onAudioData(base64Audio);
               }
             }
@@ -1677,6 +1958,7 @@ ${stylePrompt}`;
           }
         },
         onclose: (event) => {
+          setLiveActivityState(false);
           console.log("Live session closed", {
             code: event?.code,
             reason: event?.reason,
@@ -1685,6 +1967,7 @@ ${stylePrompt}`;
           callbacks.onClose?.(event);
         },
         onerror: (error) => {
+          setLiveActivityState(false);
           logApiError("Gemini", "startLiveSpeakingSession::onerror", error, {
             wordsCount: words.length,
             model: resolvedLiveModel,
@@ -1697,7 +1980,9 @@ ${stylePrompt}`;
         responseModalities: [Modality.AUDIO],
         outputAudioTranscription: {},
         speechConfig: {
-          voiceConfig: { prebuiltVoiceConfig: { voiceName: getVoiceConfig(teacherStyle).voiceName } },
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName: getVoiceConfig(teacherStyle, teacherVoice).voiceName },
+          },
         },
         systemInstruction,
       },
@@ -1706,6 +1991,7 @@ ${stylePrompt}`;
     const rawSession = await sessionPromise;
 
     const speakVerbatim = (textToSpeak: string) => {
+      pulseLiveActivity();
       rawSession.sendRealtimeInput({
         text: `SAY: ${textToSpeak}`,
       });
@@ -1715,7 +2001,10 @@ ${stylePrompt}`;
       sendRealtimeInput: (params) => rawSession.sendRealtimeInput(params),
       sendClientContent: (params) => rawSession.sendClientContent(params),
       sendToolResponse: (params) => rawSession.sendToolResponse(params),
-      close: () => rawSession.close(),
+      close: () => {
+        setLiveActivityState(false);
+        rawSession.close();
+      },
       getCurrentWord: () => stateMachine.getCurrentWord(),
       startOpening: () => {
         if (openingSent) return;
@@ -1773,8 +2062,10 @@ ${stylePrompt}`;
         speakVerbatim(stateMachine.getRepeatSpeakText());
       },
       requestHint: () => {
-        if (finishTriggered) return;
-        speakVerbatim(stateMachine.getHintSpeakText());
+        if (finishTriggered) return null;
+        const { speakText, hint } = stateMachine.getHintInfo();
+        speakVerbatim(speakText);
+        return hint;
       },
       skipCurrentWord: (feedback?: string) => {
         if (finishTriggered) return null;
@@ -1868,9 +2159,10 @@ export async function generateWrittenTest(words: Word[], lang: string): Promise<
     const wordList = words.map((w) => w.word).join(", ");
     const halfCount = Math.ceil(words.length / 2);
     const langName = getLangName(lang);
-    const response = await generateStandardContent((model) => ({
-      model,
-      contents: `Based on the following word list: [${wordList}], generate a written test with ${halfCount} multiple-choice questions and ${words.length - halfCount} fill-in-the-blank questions. Please use ${langName} for question explanations.
+    const response = await generateStandardContent(
+      (model) => ({
+        model,
+        contents: `Based on the following word list: [${wordList}], generate a written test with ${halfCount} multiple-choice questions and ${words.length - halfCount} fill-in-the-blank questions. Please use ${langName} for question explanations.
       Please strictly respond in the following JSON format:
       {
         "multiple_choice": [
@@ -1880,44 +2172,46 @@ export async function generateWrittenTest(words: Word[], lang: string): Promise<
           {"word": "apple", "question": "This is an ___ (explanation).", "answer": "apple"}
         ]
       }`,
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            multiple_choice: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  word: { type: Type.STRING },
-                  question: { type: Type.STRING },
-                  options: {
-                    type: Type.ARRAY,
-                    items: { type: Type.STRING },
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              multiple_choice: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    word: { type: Type.STRING },
+                    question: { type: Type.STRING },
+                    options: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                    correctAnswerIndex: { type: Type.NUMBER },
                   },
-                  correctAnswerIndex: { type: Type.NUMBER },
+                  required: ["word", "question", "options", "correctAnswerIndex"],
                 },
-                required: ["word", "question", "options", "correctAnswerIndex"],
+              },
+              fill_in_the_blank: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    word: { type: Type.STRING },
+                    question: { type: Type.STRING },
+                    answer: { type: Type.STRING },
+                  },
+                  required: ["word", "question", "answer"],
+                },
               },
             },
-            fill_in_the_blank: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  word: { type: Type.STRING },
-                  question: { type: Type.STRING },
-                  answer: { type: Type.STRING },
-                },
-                required: ["word", "question", "answer"],
-              },
-            },
+            required: ["multiple_choice", "fill_in_the_blank"],
           },
-          required: ["multiple_choice", "fill_in_the_blank"],
         },
-      },
-    }));
+      }),
+      { activityKind: "text", activityOp: "generateWrittenTest" }
+    );
 
     const data = parseJsonResponse<{ multiple_choice?: any[]; fill_in_the_blank?: any[] }>(response, {
       multiple_choice: [],

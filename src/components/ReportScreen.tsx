@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   Award,
   RotateCcw,
@@ -13,9 +13,17 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { TestResult, Word } from '../types';
+import { TestResult, Word, TeacherStyle, TeacherVoice, AudioEngineMode } from '../types';
+import { UnifiedTtsPlayer } from '../services/ttsPlayer';
 
-export type CalendarSyncStatus = 'idle' | 'saving' | 'success' | 'needs_reauth' | 'forbidden' | 'failed';
+export type CalendarSyncStatus =
+  | 'idle'
+  | 'not_connected'
+  | 'saving'
+  | 'success'
+  | 'needs_reauth'
+  | 'forbidden'
+  | 'failed';
 
 interface Props {
   words: Word[];
@@ -25,6 +33,10 @@ interface Props {
   onPracticeMistakes?: (weakWords: Word[]) => void;
   calendarSyncStatus?: CalendarSyncStatus;
   onRetryCalendarSync?: (requireReauth: boolean) => void;
+  teacherStyle?: TeacherStyle;
+  teacherVoice?: TeacherVoice;
+  volume?: number;
+  audioEngine?: AudioEngineMode;
 }
 
 export function ReportScreen({
@@ -35,6 +47,10 @@ export function ReportScreen({
   onPracticeMistakes,
   calendarSyncStatus = 'idle',
   onRetryCalendarSync,
+  teacherStyle = 'enthusiastic',
+  teacherVoice,
+  volume = 100,
+  audioEngine = 'ai',
 }: Props) {
   const { t } = useTranslation();
   const totalWords = words.length;
@@ -59,12 +75,31 @@ export function ReportScreen({
   const masteredCount = Math.max(0, totalWords - weakWords.length);
   const masteryPercent = totalWords > 0 ? Math.round((masteredCount / totalWords) * 100) : 0;
 
+  const ttsPlayerRef = useRef<UnifiedTtsPlayer | null>(null);
+
+  useEffect(() => {
+    const player = new UnifiedTtsPlayer();
+    player.setVolume(volume);
+    ttsPlayerRef.current = player;
+    return () => {
+      player.dispose();
+      ttsPlayerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    ttsPlayerRef.current?.setVolume(volume);
+  }, [volume]);
+
   const pronounceWord = (text: string) => {
-    if (!('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'en-US';
-    window.speechSynthesis.speak(utterance);
+    void ttsPlayerRef.current?.play({
+      text,
+      lang: 'en-US',
+      audioEngine,
+      teacherStyle,
+      teacherVoice,
+      volume,
+    });
   };
 
   return (
@@ -103,6 +138,16 @@ export function ReportScreen({
             <CalendarCheck className="w-4 h-4 shrink-0" />
             <span>{t('report.calendar_sync.success')}</span>
           </div>
+        )}
+        {calendarSyncStatus === 'not_connected' && onRetryCalendarSync && (
+          <button
+            type="button"
+            onClick={() => onRetryCalendarSync(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#F5F2FF] hover:bg-[#EAE4FF] border border-[#D5CEFF] text-[#3525CD] text-xs sm:text-sm font-bold self-start md:self-center shrink-0 transition-colors cursor-pointer"
+          >
+            <CalendarCheck className="w-4 h-4 shrink-0" />
+            <span>{t('report.calendar_sync.connect_and_save')}</span>
+          </button>
         )}
       </section>
 
@@ -333,15 +378,17 @@ export function ReportScreen({
           </button>
         </div>
 
-        <a
-          href="https://calendar.google.com/"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 text-[#3525CD] hover:underline font-bold text-sm"
-        >
-          <span>{t('report.calendar_link')}</span>
-          <ExternalLink className="w-4 h-4" />
-        </a>
+        {calendarSyncStatus === 'success' && (
+          <a
+            href="https://calendar.google.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 text-[#3525CD] hover:underline font-bold text-sm"
+          >
+            <span>{t('report.calendar_link')}</span>
+            <ExternalLink className="w-4 h-4" />
+          </a>
+        )}
       </section>
     </div>
   );

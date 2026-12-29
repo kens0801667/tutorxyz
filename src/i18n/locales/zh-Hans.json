@@ -131,7 +131,8 @@
     "stop": "停止播放",
     "tts_fallback_notice": "AI 语音额度暂时受限，已自动切换为浏览器极速发音",
     "teacher_tip": "跟着读一读「{{word}}」，注意每个音节的发音哦！",
-    "listen_example": "读例句"
+    "listen_example": "读例句",
+    "tts_no_voice_notice": "AI 语音额度暂时受限，且当前设备未安装该语言的系统语音，请稍后重试或切换至 AI 语音。"
   },
   "speaking": {
     "title": "实时语音口说测验",
@@ -174,7 +175,8 @@
     "analyzing_speech": "正在识别你的发音与拼写...",
     "recording_speech": "收音中，说完停顿一下或点击下方提交...",
     "done_speaking_btn": "说完了，提交检查",
-    "heard_prefix": "刚才听到："
+    "heard_prefix": "刚才听到：",
+    "hint_example_label": "例句线索"
   },
   "written": {
     "title": "笔试测验",
@@ -217,7 +219,8 @@
       "forbidden": "尚未授予 Google 日历写入权限，请重新授权并勾选日历权限。",
       "failed": "同步至 Google 日历失败，您的成绩单已保留，可点击重试。",
       "reauth_button": "重新授权并补存至日历",
-      "retry_button": "重试同步至日历"
+      "retry_button": "重试同步至日历",
+      "connect_and_save": "连接 Google 日历并保存本次成绩"
     },
     "hero_congrats": "太棒了！完成今日单词挑战",
     "mastery_summary": "已掌握 {{mastered}} / {{total}} 个单词，再练熟 {{weak}} 个就满分！",
@@ -259,7 +262,9 @@
       "calendar_auth_confirm": "保存至日历功能需要您的授权。是否现在进行授权？",
       "calendar_forbidden": "保存失败，请确保在登录时勾选了「查看与编辑您的日历活动」权限（勾选框）。",
       "save_calendar_success": "测验成绩已成功保存至您的 Google 日历！",
-      "save_calendar_failed": "保存至日历失败，请检查权限设置。"
+      "save_calendar_failed": "保存至日历失败，请检查权限设置。",
+      "logout_confirm_local": "确定要退出并返回欢迎页吗？\n（若已连接 Google 账号将一并退出；您设置「记住在此浏览器」的 API Key 将保留在本地）",
+      "logout_confirm_session": "确定要退出吗？\n因您选择了「仅供本次使用」，退出后将清除本次暂存的 API Key（并断开 Google 连接）并返回欢迎页。"
     },
     "footer": {
       "privacy": "隐私权政策",
@@ -307,22 +312,26 @@
       "enthusiastic": {
         "name": "热情鼓励型",
         "desc": "Kore (明亮活力)",
-        "icon": "🌟"
+        "icon": "🌟",
+        "tone": "语气明亮热情，积极鼓励孩子开口"
       },
       "strict": {
         "name": "严格精准型",
         "desc": "Fenrir (低沉稳重)",
-        "icon": "🧐"
+        "icon": "🧐",
+        "tone": "节奏清晰精准，专注引导拼写细节"
       },
       "socratic": {
         "name": "引导启发型",
         "desc": "Charon (温和智者)",
-        "icon": "🤔"
+        "icon": "🤔",
+        "tone": "温和有耐心，循序渐进启发思考"
       },
       "humorous": {
         "name": "幽默搞笑型",
         "desc": "Puck (轻松活泼)",
-        "icon": "😂"
+        "icon": "😂",
+        "tone": "轻松活泼有趣，减轻测验紧张感"
       }
     },
     "save": "保存并开始",
@@ -341,7 +350,7 @@
     },
     "tier1_badge": "步骤 1 · 家长设置",
     "tier2_badge": "常用体验",
-    "tier2_title": "老师个性与语音体验",
+    "tier2_title": "老师声音与语音体验",
     "tier3_title": "高级模型与云端同步",
     "tier3_expand": "展开高级设置",
     "tier3_collapse": "收起高级设置",
@@ -350,7 +359,66 @@
     "hide_key": "隐藏密钥",
     "preview_voice": "试听",
     "test_volume": "测试音量",
-    "auto_summary_short": "自动优化"
+    "auto_summary_short": "自动优化",
+    "description_local": "当前为本地优先模式，您的设置与密钥仅保存在此浏览器中。",
+    "description_cloud": "已开启 Google Drive 同步，保存时将同时备份至您的个人云端空间。",
+    "verified_live_badge": "密钥验证有效",
+    "invalid_key_badge": "密钥无效或无法连接",
+    "reverify_key": "重新验证密钥",
+    "clear_local_key": "清除本地密钥",
+    "clear_local_key_confirm": "确定要清除当前保存在浏览器中的 Gemini API Key 并返回欢迎页吗？",
+    "storage_mode": {
+      "title": "密钥保存方式",
+      "local_title": "记住在此浏览器（默认）",
+      "local_desc": "下次打开免重填（存本地 localStorage）",
+      "session_title": "仅供本次使用",
+      "session_desc": "关闭标签页后自动清除，下次需重填（适合公用电脑）"
+    },
+    "voice_title": "老师声音（6 款 Gemini 原音）",
+    "voice_preview_note": "点「试听」即可零额度抢先听真实 Gemini 声音",
+    "voice_browser_note": "此声音应用于 AI 语音与实时口语；当前单词卡使用极速语音（浏览器内置）",
+    "voices": {
+      "Kore": {
+        "tag": "清晰女声",
+        "desc": "明亮标准、自然亲切（默认）"
+      },
+      "Aoede": {
+        "tag": "温柔女声",
+        "desc": "温暖柔和、如绘本姐姐陪伴"
+      },
+      "Zephyr": {
+        "tag": "轻快女声",
+        "desc": "清亮活泼、节奏明朗有朝气"
+      },
+      "Puck": {
+        "tag": "活力男声",
+        "desc": "开朗风趣、互动感十足"
+      },
+      "Charon": {
+        "tag": "知性男声",
+        "desc": "沉稳清晰、条理分明"
+      },
+      "Fenrir": {
+        "tag": "厚实男声",
+        "desc": "低沉稳重、吐字扎实有力"
+      }
+    },
+    "google_optional": {
+      "badge": "可选功能",
+      "title": "Google 云端整合（可分开勾选）",
+      "subtitle": "不登录 Google 也能完整使用所有学习功能；您可按需单独开启 Drive 同步或日历学习记录。",
+      "disconnect": "断开 Google 连接",
+      "drive_title": "Google Drive 跨设备设置同步",
+      "drive_desc": "将 API Key 与个人偏好保存在您的 Google Drive 私密应用文件夹，方便换设备恢复。",
+      "calendar_title": "Google 日历自动学习记录",
+      "calendar_desc": "每次完成测验后自动记录分数、用时与需加强单词到专属日历。",
+      "status_authorized": "已授权连接",
+      "status_needs_auth": "尚未授权或权限已过期",
+      "status_not_connected": "未启用",
+      "connect_drive": "授权 Google Drive",
+      "connect_calendar": "授权 Google 日历"
+    },
+    "tier4_title": "高级 Gemini 模型设置"
   },
   "mic_check": {
     "title": "麦克风检查",
@@ -408,6 +476,87 @@
         "title": "暂时无法完成请求",
         "desc": "调用 AI 服务时发生未预期错误，请稍后重试；若持续发生，可先检查系统设置中的 API 密钥与模型。"
       }
+    }
+  },
+  "onboarding": {
+    "no_login_badge": "无需登录 Google 即可开始",
+    "free_key_title": "建议先使用免费版 Gemini API Key（不会产生费用）",
+    "free_key_desc": "前往 Google AI Studio 创建免费项目密钥且不绑定信用卡账单，超额时仅会暂时受限，绝不扣费。",
+    "get_free_key_link": "免费申请密钥",
+    "session_only_label": "仅供本次使用（关闭标签页后自动清除密钥）",
+    "session_only_active_hint": "密钥仅暂存于当前标签页（sessionStorage），关闭后下次需重填，适合公用电脑。",
+    "local_storage_hint": "默认仅保存在本设备浏览器本地（localStorage），下次免重填，绝不上传至 tutorxyz 服务器。",
+    "verifying_key": "正在验证密钥...",
+    "start_button": "验证密钥并开始学习",
+    "how_to_get_key_title": "第一次使用？3 步免费获取 Gemini API Key",
+    "guide_step_1": "点击上方「免费申请密钥」打开 Google AI Studio（普通 Google 账号即可）。",
+    "guide_step_2": "点击「Create API key」并选择免费项目（无需开通计费或绑定信用卡）。",
+    "guide_step_3": "复制 AIzaSy... 开头的密钥粘贴到上方输入框，即可立即开始学习。",
+    "google_optional_prompt": "已在 Google 云端备份过设置？",
+    "google_restore_button": "登录 Google 加载设置",
+    "drive_no_backup_found": "未在您的 Google Drive 中找到已有的 tutorxyz 备份，请直接在上方填入 API Key 开始。",
+    "drive_restore_failed": "无法读取 Google Drive 设置，请稍后重试或直接在上方填入 API Key。",
+    "local_privacy_note": "您的 API Key 直接从浏览器连接 Google Gemini，不经过第三方服务器；Google 账号整合完全为可选项。",
+    "google_optional_section_title": "Google 账号整合（完全可选，随时可在设置开关）",
+    "google_drive_short": "Google Drive 同步",
+    "google_drive_short_desc": "可选将设置与密钥保存至您个人的 Drive 私有空间，方便跨设备同步。",
+    "google_calendar_short": "Google 日历记录",
+    "google_calendar_short_desc": "可选在每次测验结束后自动把成绩与错词记录到专属日历，方便家长追踪。",
+    "api_usage_title": "哪些地方会用到您的 Gemini API Key？",
+    "api_usage_led_hint": "学习过程中右上角会显示「Gemini 访问指示灯」，调用时闪烁提示",
+    "api_usage": {
+      "vocab": {
+        "title": "单词课生成与补全",
+        "desc": "按主题出题、整理文本或编辑历史词表时调用 1 次（极低消耗）。"
+      },
+      "ocr": {
+        "title": "拍照／上传识别",
+        "desc": "识别课本或试卷照片中的英文单词时调用 1 次（识别后存本地）。"
+      },
+      "tts": {
+        "title": "单词卡 AI 语音",
+        "desc": "真人发音与讲解调用 TTS；切换「极速语音」则完全 0 消耗。"
+      },
+      "speaking": {
+        "title": "实时口语与盲测",
+        "desc": "老师实时语音连线＋每次回答音频识别，为核心 AI 交互消耗。"
+      },
+      "written": {
+        "title": "笔试自动出题",
+        "desc": "进入笔试时调用 1 次生成单选与填空题；朗读题目 0 消耗。"
+      }
+    }
+  },
+  "api_led": {
+    "tooltip_prefix": "Gemini API 状态",
+    "panel_title": "Gemini API 访问指示器",
+    "clear_stats": "重置本次统计",
+    "current_status": "当前状态",
+    "status_idle": "待机中（未访问）",
+    "status_active": "正在调用 Gemini API...",
+    "status_live": "实时语音连线中",
+    "status_live_streaming": "实时语音传输中...",
+    "status_rate_limited": "Google 额度暂时受限",
+    "status_error": "最近一次调用出错",
+    "stat_text": "文本/图片",
+    "stat_tts": "AI 语音",
+    "stat_asr": "口语识别",
+    "stat_live": "实时连线",
+    "recent_title": "最近访问记录",
+    "recent_empty": "本次暂无 Gemini API 访问记录。",
+    "led_legend": "黄灯闪烁＝调用中 · 绿灯＝实时口语连线",
+    "ops": {
+      "listAvailableModels": "查询可用模型",
+      "validateApiKey": "验证 API Key",
+      "generateVocabulary": "生成主题单词表",
+      "extractWordsFromImage": "识别图片单词",
+      "extractWordsFromText": "解析文本单词",
+      "fillWordDetails": "补全单词翻译与例句",
+      "generateAudio": "合成 AI 发音",
+      "prefetchAudio": "后台预载单词发音",
+      "transcribeStudentSpeakingTurn": "识别学生口语与拼写",
+      "generateWrittenTest": "生成笔试测验题",
+      "liveSession": "实时口语语音连线"
     }
   }
 }

@@ -131,7 +131,8 @@
     "stop": "再生を停止",
     "tts_fallback_notice": "AI 音声の利用上限に達したため、ブラウザの高速音声に自動切替しました",
     "teacher_tip": "「{{word}}」を声に出して読んでみよう！音節のリズムを意識してね。",
-    "listen_example": "例文を聞く"
+    "listen_example": "例文を聞く",
+    "tts_no_voice_notice": "AI音声の利用上限に達しており、この端末に日本語システム音声が見つかりません。少し待ってから再度お試しください。"
   },
   "speaking": {
     "title": "リアルタイム音声テスト",
@@ -174,7 +175,8 @@
     "analyzing_speech": "発音とスペルを判定中...",
     "recording_speech": "録音中…話し終えたら少し待つか下のボタンを押してね",
     "done_speaking_btn": "話し終わった・判定する",
-    "heard_prefix": "聞き取った内容："
+    "heard_prefix": "聞き取った内容：",
+    "hint_example_label": "例文ヒント"
   },
   "written": {
     "title": "筆記テスト",
@@ -217,7 +219,8 @@
       "forbidden": "Google カレンダーの権限が付与されていません。再認証して権限を許可してください。",
       "failed": "Google カレンダーへの保存に失敗しました。成績表は保持されていますので再試行してください。",
       "reauth_button": "再認証してカレンダーに保存",
-      "retry_button": "カレンダー保存を再試行"
+      "retry_button": "カレンダー保存を再試行",
+      "connect_and_save": "Google カレンダーに連携して記録する"
     },
     "hero_congrats": "よくできました！今日のレッスン完了",
     "mastery_summary": "{{total}} 語中 {{mastered}} 語をマスター！あと {{weak}} 語で満点です！",
@@ -259,7 +262,9 @@
       "calendar_auth_confirm": "カレンダーへの保存には権限が必要です。今すぐ認証画面を開きますか？",
       "calendar_forbidden": "保存に失敗しました。ログイン時に「すべてのカレンダーの予定の表示と編集」の権限にチェックを入れたことを確認してください。",
       "save_calendar_success": "テスト結果が Google カレンダーに保存されました！",
-      "save_calendar_failed": "カレンダーへの保存に失敗しました。権限設定を確認してください。"
+      "save_calendar_failed": "カレンダーへの保存に失敗しました。権限設定を確認してください。",
+      "logout_confirm_local": "ログアウトして最初の画面に戻りますか？\n（Google 連携中の場合は解除されますが、「このブラウザに記憶」設定の API Key は保持されます）",
+      "logout_confirm_session": "ログアウトしますか？\n「今回のみ使用」が選択されているため、一時保存された API Key は消去され最初の画面に戻ります。"
     },
     "footer": {
       "privacy": "プライバシーポリシー",
@@ -307,22 +312,26 @@
       "enthusiastic": {
         "name": "熱血・励まし型",
         "desc": "Kore (明るく元気)",
-        "icon": "🌟"
+        "icon": "🌟",
+        "tone": "明るく前向きに励ましながら進行"
       },
       "strict": {
         "name": "厳格・正確型",
         "desc": "Fenrir (落ち着いた低音)",
-        "icon": "🧐"
+        "icon": "🧐",
+        "tone": "テンポよく正確にスペルを指導"
       },
       "socratic": {
         "name": "対話・誘発型",
         "desc": "Charon (穏やかな智者)",
-        "icon": "🤔"
+        "icon": "🤔",
+        "tone": "やさしく丁寧に考える力を引き出す"
       },
       "humorous": {
         "name": "ユーモア・面白型",
         "desc": "Puck (軽快で活発)",
-        "icon": "😂"
+        "icon": "😂",
+        "tone": "楽しく軽やかに緊張をほぐす"
       }
     },
     "save": "保存して開始",
@@ -341,7 +350,7 @@
     },
     "tier1_badge": "ステップ 1 · 保護者設定",
     "tier2_badge": "よく使う設定",
-    "tier2_title": "先生のスタイルと音声設定",
+    "tier2_title": "先生の声と音声体験",
     "tier3_title": "詳細モデルとクラウド同期",
     "tier3_expand": "詳細設定を開く",
     "tier3_collapse": "詳細設定を閉じる",
@@ -350,7 +359,66 @@
     "hide_key": "キーを隠す",
     "preview_voice": "試聴",
     "test_volume": "音量テスト",
-    "auto_summary_short": "自動最適化"
+    "auto_summary_short": "自動最適化",
+    "description_local": "ローカル優先モード：設定とキーはこのブラウザのみに保存されます。",
+    "description_cloud": "Google Drive 同期がオンです。保存時にクラウドへもバックアップします。",
+    "verified_live_badge": "キー認証済み",
+    "invalid_key_badge": "キーが無効または接続不可",
+    "reverify_key": "キーを再検証",
+    "clear_local_key": "ローカルのキーを削除",
+    "clear_local_key_confirm": "ブラウザに保存された Gemini API Key を削除して最初の画面に戻りますか？",
+    "storage_mode": {
+      "title": "キーの保存方法",
+      "local_title": "このブラウザに記憶（推奨）",
+      "local_desc": "次回以降の再入力不要（localStorage）",
+      "session_title": "今回のみ使用",
+      "session_desc": "タブを閉じると自動消去・次回再入力（共有PC向け）"
+    },
+    "voice_title": "先生の声（Gemini プリセット音声 6種）",
+    "voice_preview_note": "「試聴」は事前録音のため API 枠を消費せず即再生されます",
+    "voice_browser_note": "AI音声とスピーキングに適用されます（現在カードはブラウザ高速音声）",
+    "voices": {
+      "Kore": {
+        "tag": "クリアな女性声",
+        "desc": "明瞭で自然な標準ボイス（既定）"
+      },
+      "Aoede": {
+        "tag": "やさしい女性声",
+        "desc": "温かく穏やかな語り口"
+      },
+      "Zephyr": {
+        "tag": "軽やかな女性声",
+        "desc": "明るくテンポの良い声"
+      },
+      "Puck": {
+        "tag": "元気な男性声",
+        "desc": "親しみやすく活気のある声"
+      },
+      "Charon": {
+        "tag": "落ち着いた男性声",
+        "desc": "知的で聞き取りやすい声"
+      },
+      "Fenrir": {
+        "tag": "力強い男性声",
+        "desc": "深みがありはっきりした発音"
+      }
+    },
+    "google_optional": {
+      "badge": "任意機能",
+      "title": "Google クラウド連携（個別選択）",
+      "subtitle": "Google にログインしなくても全学習機能を使えます。必要に応じて Drive 同期やカレンダー記録を個別に有効化できます。",
+      "disconnect": "Google 連携を解除",
+      "drive_title": "Google Drive 設定同期",
+      "drive_desc": "API Key と設定を個人のアプリ専用フォルダに保存し、他端末と同期します。",
+      "calendar_title": "Google カレンダー学習記録",
+      "calendar_desc": "テスト完了時にスコア・学習時間・復習単語を専用カレンダーへ自動記録します。",
+      "status_authorized": "認証済み",
+      "status_needs_auth": "未認証または期限切れ",
+      "status_not_connected": "オフ",
+      "connect_drive": "Google Drive を認証",
+      "connect_calendar": "Google カレンダーを認証"
+    },
+    "tier4_title": "高度な Gemini モデル設定"
   },
   "mic_check": {
     "title": "マイクチェック",
@@ -408,6 +476,87 @@
         "title": "リクエストを完了できませんでした",
         "desc": "AI サービスの呼び出し中にエラーが発生しました。時間をおいて再試行するか、設定の API キーをご確認ください。"
       }
+    }
+  },
+  "onboarding": {
+    "no_login_badge": "Googleログイン不要で開始",
+    "free_key_title": "まずは無料の Gemini API Key の利用をおすすめします（課金なし）",
+    "free_key_desc": "Google AI Studio で課金設定なしの無料キーを作成すれば、上限到達時も一時制限されるだけで料金は一切発生しません。",
+    "get_free_key_link": "無料キーを取得",
+    "session_only_label": "今回のみ使用（タブを閉じるとキーを自動消去）",
+    "session_only_active_hint": "キーはこのタブの sessionStorage のみに保存され、閉じると次回再入力が必要です（共有PC向け）。",
+    "local_storage_hint": "既定ではお使いのブラウザ（localStorage）にのみ保存され、tutorxyz サーバーには送信されません。",
+    "verifying_key": "キーを確認中...",
+    "start_button": "キーを確認して学習を始める",
+    "how_to_get_key_title": "初めての方へ：3ステップで無料 Gemini API Key を取得",
+    "guide_step_1": "上の「無料キーを取得」から Google AI Studio を開きます。",
+    "guide_step_2": "「Create API key」を押し、無料プロジェクトを選択します（クレジットカード登録不要）。",
+    "guide_step_3": "AIzaSy... で始まるキーをコピーして上の欄に貼り付ければ開始できます。",
+    "google_optional_prompt": "Google Drive に設定をバックアップ済みですか？",
+    "google_restore_button": "Google から設定を読み込む",
+    "drive_no_backup_found": "Google Drive に既存の tutorxyz 設定が見つかりませんでした。上に API Key を入力して開始してください。",
+    "drive_restore_failed": "Google Drive の設定を読み込めませんでした。上に API Key を入力して開始できます。",
+    "local_privacy_note": "API Key はブラウザから Google Gemini へ直接通信します。Google アカウント連携は完全なオプション機能です。",
+    "google_optional_section_title": "Google 連携（任意・設定画面でいつでも切替可能）",
+    "google_drive_short": "Google Drive 同期",
+    "google_drive_short_desc": "設定やキーを個人のアプリ専用領域へ保存し、別端末へ引き継げます。",
+    "google_calendar_short": "Google カレンダー記録",
+    "google_calendar_short_desc": "テスト完了後にスコアや復習単語を専用カレンダーへ自動記録します。",
+    "api_usage_title": "Gemini API Key はどこで使われますか？",
+    "api_usage_led_hint": "学習中は右上の「Gemini ランプ」が通信時に点滅してお知らせします",
+    "api_usage": {
+      "vocab": {
+        "title": "単語リスト作成・補完",
+        "desc": "テーマ生成やテキスト整理・履歴編集時に1回呼び出します（低消費）。"
+      },
+      "ocr": {
+        "title": "写真・画像からの読み取り",
+        "desc": "教材の写真から英単語を抽出する際に1回呼び出します。"
+      },
+      "tts": {
+        "title": "単語カード AI 音声",
+        "desc": "AI発音・解説でTTSを使用。「高速音声」なら消費ゼロです。"
+      },
+      "speaking": {
+        "title": "ライブスピーキングテスト",
+        "desc": "リアルタイム音声接続＋回答ごとの音声認識で使用します。"
+      },
+      "written": {
+        "title": "筆記テスト自動作成",
+        "desc": "筆記テスト開始時に1回だけ問題を生成します。"
+      }
+    }
+  },
+  "api_led": {
+    "tooltip_prefix": "Gemini API ステータス",
+    "panel_title": "Gemini API 通信インジケーター",
+    "clear_stats": "カウントをリセット",
+    "current_status": "現在の状態",
+    "status_idle": "待機中（通信なし）",
+    "status_active": "Gemini API へアクセス中...",
+    "status_live": "ライブ音声接続中",
+    "status_live_streaming": "ライブ音声送受信中...",
+    "status_rate_limited": "Google 利用上限に達しました",
+    "status_error": "直近の呼び出しでエラー",
+    "stat_text": "テキスト/画像",
+    "stat_tts": "AI 音声",
+    "stat_asr": "音声認識",
+    "stat_live": "ライブ接続",
+    "recent_title": "最近のアクセス履歴",
+    "recent_empty": "このセッションでの API 呼び出しはまだありません。",
+    "led_legend": "黄点滅＝通信中 ・ 緑点灯＝ライブ音声接続中",
+    "ops": {
+      "listAvailableModels": "利用可能モデル確認",
+      "validateApiKey": "API Key 検証",
+      "generateVocabulary": "テーマ単語リスト生成",
+      "extractWordsFromImage": "画像から単語抽出",
+      "extractWordsFromText": "テキストから単語抽出",
+      "fillWordDetails": "訳・例文の自動補完",
+      "generateAudio": "AI 発音生成",
+      "prefetchAudio": "単語音声の先読み",
+      "transcribeStudentSpeakingTurn": "発音・スペル認識",
+      "generateWrittenTest": "筆記テスト生成",
+      "liveSession": "ライブスピーキング接続"
     }
   }
 }

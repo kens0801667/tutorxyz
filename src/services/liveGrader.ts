@@ -1,6 +1,18 @@
 export interface LiveWordInput {
   word: string;
   translation: string;
+  partOfSpeech?: string;
+  exampleSentence?: string;
+  exampleTranslation?: string;
+}
+
+export interface HintSnapshot {
+  level: number;
+  maxLevel: number;
+  maskedWord: string;
+  partOfSpeech?: string;
+  blankedExample?: string;
+  exampleTranslation?: string;
 }
 
 export interface LiveWordResult {
@@ -50,6 +62,7 @@ export interface BlindGraderOutcome {
   heardWord?: string;
   heardLetters?: string;
   expectedCount?: number;
+  hintInfo?: HintSnapshot;
 }
 
 const SPOKEN_LETTER_ALIASES: Record<string, string> = {
@@ -309,6 +322,67 @@ function formatLettersDash(word: string): string {
   return normalizeEnglishLetters(word).toUpperCase().split("").join("-");
 }
 
+/**
+ * Safely masks the target word inside an example sentence so a hint NEVER leaks the answer.
+ * Returns empty string if the example sentence cannot be cleanly masked.
+ */
+export function buildBlankedExampleSentence(exampleSentence: string, targetWord: string): string {
+  const sentence = (exampleSentence || "").trim();
+  const target = (targetWord || "").trim();
+  if (!sentence || !target) return "";
+
+  const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+  // Match exact word or common inflections (plural/past/ing) at word boundaries
+  const pattern = new RegExp(`\\b${escaped}(?:s|es|ed|ing|d)?\\b`, "gi");
+  if (!pattern.test(sentence)) return "";
+
+  const masked = sentence.replace(pattern, "______");
+  // Final safety guard: ensure normalized target does not still appear as a standalone word
+  if (new RegExp(`\\b${escaped}\\b`, "i").test(masked)) return "";
+  return masked;
+}
+
+/**
+ * Builds progressive masked letter display for speaking hints without ever revealing the full word:
+ * - Level 0: all underscores ("_ _ _ _ _ _ _")
+ * - Level 1: first letter ("L _ _ _ _ _ _")
+ * - Level 2: first + last letter for length >= 4 ("L _ _ _ _ _ Y")
+ * - Level 3: first + second + last letter for length >= 5 ("L I _ _ _ _ Y"), or first + last for length 3-4
+ */
+export function buildProgressiveLetterMask(word: string, hintLevel: number): string {
+  const chars = (word || "").trim().split("");
+  const letterIndices: number[] = [];
+  chars.forEach((ch, idx) => {
+    if (/[a-zA-Z]/.test(ch)) letterIndices.push(idx);
+  });
+  const totalLetters = letterIndices.length;
+  if (totalLetters === 0) return "";
+
+  const revealed = new Set<number>();
+  if (hintLevel >= 1 && totalLetters >= 2) {
+    revealed.add(letterIndices[0]);
+  }
+  if (hintLevel >= 2 && totalLetters >= 4) {
+    revealed.add(letterIndices[totalLetters - 1]);
+  }
+  if (hintLevel >= 3) {
+    if (totalLetters >= 5) {
+      revealed.add(letterIndices[1]);
+      revealed.add(letterIndices[totalLetters - 1]);
+    } else if (totalLetters >= 3) {
+      revealed.add(letterIndices[totalLetters - 1]);
+    }
+  }
+
+  return chars
+    .map((ch, idx) => {
+      if (ch === " ") return "  ";
+      if (!/[a-zA-Z]/.test(ch)) return ch;
+      return revealed.has(idx) ? ch.toUpperCase() : "_";
+    })
+    .join(" ");
+}
+
 type LangBucket = "zh-Hant" | "zh-Hans" | "ja" | "ko" | "es" | "fr" | "de";
 
 function resolveLangBucket(lang: string): LangBucket {
@@ -411,6 +485,11 @@ function buildLocalizedSpeakText(
     expectedCount?: number;
     missingCount?: number;
     firstLetter?: string;
+    secondLetter?: string;
+    lastLetter?: string;
+    partOfSpeech?: string;
+    blankedExampleSpoken?: string;
+    pronouncedCorrectly?: boolean;
     hintLevel?: number;
     passedCount?: number;
     totalCount?: number;
@@ -427,7 +506,12 @@ function buildLocalizedSpeakText(
     expectedCount = 0,
     missingCount = 0,
     firstLetter = "",
-    hintLevel = 0,
+    secondLetter = "",
+    lastLetter = "",
+    partOfSpeech = "",
+    blankedExampleSpoken = "",
+    pronouncedCorrectly = false,
+    hintLevel = 1,
     passedCount = 0,
     totalCount = 0,
     averageScore = 0,
@@ -647,36 +731,108 @@ function buildLocalizedSpeakText(
     }
 
     case "hint": {
-      const giveFirst = hintLevel >= 1 && firstLetter;
+      const level = Math.max(1, Math.min(3, hintLevel));
+      const hasLast = Boolean(lastLetter) && expectedCount >= 4;
+      const hasSecond = Boolean(secondLetter) && expectedCount >= 5;
+      const posNote = partOfSpeech ? partOfSpeech.trim() : "";
+
+      if (level === 1) {
+        switch (lang) {
+          case "zh-Hans":
+            return pronouncedCorrectly
+              ? `拼写提示：第一个字母是 ${firstLetter}，一共 ${expectedCount} 个字母，试着拼拼看！`
+              : `小提示：「${cue}」${posNote ? `（词性 ${posNote}）` : ""}的第一个字母是 ${firstLetter} 喔！`;
+          case "ja":
+            return pronouncedCorrectly
+              ? `スペルのヒントです！最初の文字は ${firstLetter} で、全部で${expectedCount}文字ですよ！`
+              : `ヒントです！「${cue}」${posNote ? `（${posNote}）` : ""}の最初のアルファベットは ${firstLetter} です！`;
+          case "ko":
+            return pronouncedCorrectly
+              ? `철자 힌트예요! 첫 글자는 ${firstLetter}이고 총 ${expectedCount}글자예요!`
+              : `힌트예요! '${cue}'${posNote ? ` (${posNote})` : ""}의 첫 알파벳은 ${firstLetter}로 시작해요!`;
+          case "es":
+            return pronouncedCorrectly
+              ? `Pista de deletreo: empieza con ${firstLetter} y tiene ${expectedCount} letras.`
+              : `Pista: "${cue}"${posNote ? ` (${posNote})` : ""} empieza con la letra ${firstLetter}.`;
+          case "fr":
+            return pronouncedCorrectly
+              ? `Indice d'orthographe : cela commence par ${firstLetter} et compte ${expectedCount} lettres.`
+              : `Indice : « ${cue} »${posNote ? ` (${posNote})` : ""} commence par la lettre ${firstLetter}.`;
+          case "de":
+            return pronouncedCorrectly
+              ? `Buchstabier-Hinweis: Es beginnt mit ${firstLetter} und hat ${expectedCount} Buchstaben.`
+              : `Hinweis: „${cue}“${posNote ? ` (${posNote})` : ""} beginnt mit dem Buchstaben ${firstLetter}.`;
+          default:
+            return pronouncedCorrectly
+              ? `拼字提示：第一個字母是 ${firstLetter}，一共 ${expectedCount} 個字母，試著拼拼看！`
+              : `小提示：「${cue}」${posNote ? `（詞性 ${posNote}）` : ""}的第一個字母是 ${firstLetter} 喔！`;
+        }
+      }
+
+      if (level === 2) {
+        const exampleTail = blankedExampleSpoken ? ` ${blankedExampleSpoken}` : "";
+        switch (lang) {
+          case "zh-Hans":
+            return hasLast
+              ? `第二个提示：开头是 ${firstLetter}，结尾是 ${lastLetter}！${blankedExampleSpoken ? `听听例句：${blankedExampleSpoken}` : "再想想看怎么念、怎么拼！"}`
+              : `第二个提示：开头是 ${firstLetter}！${blankedExampleSpoken ? `听听例句：${blankedExampleSpoken}` : "再想想看怎么拼！"}`;
+          case "ja":
+            return hasLast
+              ? `2つ目のヒントです！最初は ${firstLetter}、最後は ${lastLetter} です！${blankedExampleSpoken ? `例文：${blankedExampleSpoken}` : "思い出してみましょう！"}`
+              : `2つ目のヒントです！最初は ${firstLetter} です！${blankedExampleSpoken ? `例文：${blankedExampleSpoken}` : "もう一度考えてみましょう！"}`;
+          case "ko":
+            return hasLast
+              ? `두 번째 힌트예요! 첫 글자는 ${firstLetter}, 마지막 글자는 ${lastLetter}예요!${blankedExampleSpoken ? ` 예문: ${blankedExampleSpoken}` : ""}`
+              : `두 번째 힌트예요! 첫 글자는 ${firstLetter}예요!${blankedExampleSpoken ? ` 예문: ${blankedExampleSpoken}` : ""}`;
+          case "es":
+            return hasLast
+              ? `Segunda pista: empieza con ${firstLetter} y termina con ${lastLetter}.${exampleTail}`
+              : `Segunda pista: empieza con ${firstLetter}.${exampleTail}`;
+          case "fr":
+            return hasLast
+              ? `Deuxième indice : commence par ${firstLetter} et se termine par ${lastLetter}.${exampleTail}`
+              : `Deuxième indice : commence par ${firstLetter}.${exampleTail}`;
+          case "de":
+            return hasLast
+              ? `Zweiter Hinweis: beginnt mit ${firstLetter} und endet mit ${lastLetter}.${exampleTail}`
+              : `Zweiter Hinweis: beginnt mit ${firstLetter}.${exampleTail}`;
+          default:
+            return hasLast
+              ? `第二個提示：開頭是 ${firstLetter}，結尾是 ${lastLetter}！${blankedExampleSpoken ? `聽聽看例句：${blankedExampleSpoken}` : "再想想看怎麼唸、怎麼拼！"}`
+              : `第二個提示：開頭是 ${firstLetter}！${blankedExampleSpoken ? `聽聽看例句：${blankedExampleSpoken}` : "再想想看怎麼拼！"}`;
+        }
+      }
+
+      // Level 3: deepest progressive spelling anchor without revealing the full word
       switch (lang) {
         case "zh-Hans":
-          return giveFirst
-            ? `小提示：「${cue}」这个英文单词共有 ${expectedCount} 个字母，第一个字母是 ${firstLetter} 喔！`
-            : `小提示：「${cue}」这个英文单词共有 ${expectedCount} 个字母，想想看怎么念、怎么拼！`;
+          return hasSecond
+            ? `最后提示：前两个字母是 ${firstLetter}-${secondLetter}，最后一个字母是 ${lastLetter}，加油完整拼出来！`
+            : `最后提示：开头是 ${firstLetter}，结尾是 ${lastLetter}，中间只差一点点，加油拼出来！`;
         case "ja":
-          return giveFirst
-            ? `ヒントです！「${cue}」は全部で${expectedCount}文字で、最初の文字は ${firstLetter} ですよ！`
-            : `ヒントです！「${cue}」は全部で${expectedCount}文字の英単語ですよ！`;
+          return hasSecond
+            ? `最後のヒントです！最初の2文字は ${firstLetter}-${secondLetter}、最後の文字は ${lastLetter} です。頑張ってスペルしてみましょう！`
+            : `最後のヒントです！最初は ${firstLetter}、最後は ${lastLetter} です。あと少しです！`;
         case "ko":
-          return giveFirst
-            ? `힌트예요! '${cue}'는 총 ${expectedCount}글자이고, 첫 글자는 ${firstLetter}로 시작해요!`
-            : `힌트예요! '${cue}'는 총 ${expectedCount}글자의 영어 단어예요!`;
+          return hasSecond
+            ? `마지막 힌트예요! 앞 두 글자는 ${firstLetter}-${secondLetter}, 마지막 글자는 ${lastLetter}예요. 끝까지 도전해 볼까요?`
+            : `마지막 힌트예요! 첫 글자는 ${firstLetter}, 마지막 글자는 ${lastLetter}예요. 조금만 더 힘내요!`;
         case "es":
-          return giveFirst
-            ? `Pista: "${cue}" tiene ${expectedCount} letras y empieza con la letra ${firstLetter}.`
-            : `Pista: "${cue}" tiene ${expectedCount} letras en inglés.`;
+          return hasSecond
+            ? `Última pista: las dos primeras letras son ${firstLetter}-${secondLetter} y termina con ${lastLetter}. ¡Tú puedes!`
+            : `Última pista: empieza con ${firstLetter} y termina con ${lastLetter}. ¡Inténtalo!`;
         case "fr":
-          return giveFirst
-            ? `Indice : « ${cue} » compte ${expectedCount} lettres et commence par la lettre ${firstLetter}.`
-            : `Indice : « ${cue} » compte ${expectedCount} lettres en anglais.`;
+          return hasSecond
+            ? `Dernier indice : les deux premières lettres sont ${firstLetter}-${secondLetter} et la dernière est ${lastLetter}. Tu peux y arriver !`
+            : `Dernier indice : commence par ${firstLetter} et finit par ${lastLetter}. Essaie encore !`;
         case "de":
-          return giveFirst
-            ? `Hinweis: „${cue}“ hat ${expectedCount} Buchstaben und beginnt mit ${firstLetter}.`
-            : `Hinweis: „${cue}“ hat ${expectedCount} Buchstaben auf Englisch.`;
+          return hasSecond
+            ? `Letzter Hinweis: die ersten beiden Buchstaben sind ${firstLetter}-${secondLetter} und der letzte ist ${lastLetter}. Du schaffst das!`
+            : `Letzter Hinweis: beginnt mit ${firstLetter} und endet mit ${lastLetter}. Versuch es nochmal!`;
         default:
-          return giveFirst
-            ? `小提示：「${cue}」這個英文單字共有 ${expectedCount} 個字母，第一個字母是 ${firstLetter} 喔！`
-            : `小提示：「${cue}」這個英文單字共有 ${expectedCount} 個字母，想想看怎麼唸、怎麼拼！`;
+          return hasSecond
+            ? `最後提示：前兩個字母是 ${firstLetter}-${secondLetter}，最後一個字母是 ${lastLetter}，加油完整拼出來！`
+            : `最後提示：開頭是 ${firstLetter}，結尾是 ${lastLetter}，中間只差一點點，加油拼出來！`;
       }
     }
 
@@ -795,26 +951,60 @@ export class LiveWordStateMachine {
     });
   }
 
-  getHintSpeakText(): string {
+  getHintInfo(): { speakText: string; hint: HintSnapshot | null } {
     const active = this.getCurrentWord();
     if (!active) {
       const stats = this.getSummaryStats();
-      return buildLocalizedSpeakText(this.langBucket, {
-        verdict: "already_completed",
-        ...stats,
-        totalCount: this.words.length,
-      });
+      return {
+        speakText: buildLocalizedSpeakText(this.langBucket, {
+          verdict: "already_completed",
+          ...stats,
+          totalCount: this.words.length,
+        }),
+        hint: null,
+      };
     }
+
+    const fullWordObj = this.words[this.currentIndex];
     const targetLetters = normalizeEnglishLetters(active.word);
+    const nextLevel = Math.min(3, this.hintLevel + 1);
+    this.hintLevel = nextLevel;
+
+    const blankedExample = fullWordObj?.exampleSentence
+      ? buildBlankedExampleSentence(fullWordObj.exampleSentence, active.word)
+      : "";
+    const blankedExampleSpoken = blankedExample ? blankedExample.replace(/_{2,}/g, "blank") : "";
+
     const speakText = buildLocalizedSpeakText(this.langBucket, {
       verdict: "hint",
       cue: active.translation,
       expectedCount: targetLetters.length,
       firstLetter: targetLetters[0]?.toUpperCase() || "",
-      hintLevel: this.hintLevel,
+      secondLetter: targetLetters[1]?.toUpperCase() || "",
+      lastLetter: targetLetters[targetLetters.length - 1]?.toUpperCase() || "",
+      partOfSpeech: fullWordObj?.partOfSpeech,
+      blankedExampleSpoken: nextLevel >= 2 ? blankedExampleSpoken : "",
+      pronouncedCorrectly: this.pronouncedCorrectly,
+      hintLevel: nextLevel,
     });
-    this.hintLevel += 1;
-    return speakText;
+
+    const hint: HintSnapshot = {
+      level: nextLevel,
+      maxLevel: 3,
+      maskedWord: buildProgressiveLetterMask(active.word, nextLevel),
+      partOfSpeech: fullWordObj?.partOfSpeech || undefined,
+      blankedExample: nextLevel >= 2 && blankedExample ? blankedExample : undefined,
+      exampleTranslation:
+        nextLevel >= 2 && blankedExample && fullWordObj?.exampleTranslation
+          ? fullWordObj.exampleTranslation
+          : undefined,
+    };
+
+    return { speakText, hint };
+  }
+
+  getHintSpeakText(): string {
+    return this.getHintInfo().speakText;
   }
 
   private finalizeCurrentWord(
@@ -914,6 +1104,7 @@ export class LiveWordStateMachine {
     }
     if (intent === "hint") {
       const stats = this.getSummaryStats();
+      const { speakText, hint } = this.getHintInfo();
       return {
         verdict: "hint",
         advancedWord: false,
@@ -922,7 +1113,8 @@ export class LiveWordStateMachine {
         currentWord: active,
         allCompleted: false,
         ...stats,
-        speakText: this.getHintSpeakText(),
+        speakText,
+        hintInfo: hint || undefined,
       };
     }
     if (intent === "skip") {

@@ -8,12 +8,14 @@ import {
   AlertCircle,
   RotateCcw,
   Volume2,
+  Square,
   Lightbulb,
   X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Word, TestQuestion, TestResult } from '../types';
+import { Word, TestQuestion, TestResult, TeacherStyle, TeacherVoice, AudioEngineMode } from '../types';
 import { generateWrittenTest, classifyGeminiError, ClassifiedGeminiError } from '../services/gemini';
+import { UnifiedTtsPlayer, formatQuestionForTts } from '../services/ttsPlayer';
 import { trackWrittenQuestion, trackEvent } from '../services/analytics';
 import { ApiErrorBanner } from './ApiErrorBanner';
 
@@ -22,9 +24,22 @@ interface Props {
   onComplete: (results: Partial<TestResult>[]) => void;
   onRestart: () => void;
   onOpenSettings?: () => void;
+  teacherStyle?: TeacherStyle;
+  teacherVoice?: TeacherVoice;
+  volume?: number;
+  audioEngine?: AudioEngineMode;
 }
 
-export function WrittenScreen({ words, onComplete, onRestart, onOpenSettings }: Props) {
+export function WrittenScreen({
+  words,
+  onComplete,
+  onRestart,
+  onOpenSettings,
+  teacherStyle = 'enthusiastic',
+  teacherVoice,
+  volume = 100,
+  audioEngine = 'ai',
+}: Props) {
   const { t, i18n } = useTranslation();
   const [questions, setQuestions] = useState<TestQuestion[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -38,6 +53,24 @@ export function WrittenScreen({ words, onComplete, onRestart, onOpenSettings }: 
   const [isTextAnswerCorrect, setIsTextAnswerCorrect] = useState(false);
 
   const [results, setResults] = useState<Partial<TestResult>[]>([]);
+  const [isLoadingAudio, setIsLoadingAudio] = useState(false);
+  const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+  const [ttsNotice, setTtsNotice] = useState<string | null>(null);
+  const ttsPlayerRef = React.useRef<UnifiedTtsPlayer | null>(null);
+
+  useEffect(() => {
+    const player = new UnifiedTtsPlayer();
+    player.setVolume(volume);
+    ttsPlayerRef.current = player;
+    return () => {
+      player.dispose();
+      ttsPlayerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    ttsPlayerRef.current?.setVolume(volume);
+  }, [volume]);
 
   useEffect(() => {
     let active = true;
@@ -131,6 +164,10 @@ export function WrittenScreen({ words, onComplete, onRestart, onOpenSettings }: 
   };
 
   const handleNext = useCallback(() => {
+    ttsPlayerRef.current?.stop();
+    setIsPlayingAudio(false);
+    setIsLoadingAudio(false);
+    setTtsNotice(null);
     if (currentIndex < questions.length - 1) {
       setCurrentIndex((prev) => prev + 1);
       setSelectedAnswer(null);
@@ -142,17 +179,33 @@ export function WrittenScreen({ words, onComplete, onRestart, onOpenSettings }: 
     }
   }, [currentIndex, questions.length, onComplete, results]);
 
-  const speakQuestion = (text: string) => {
-    if (!('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
-    const cleaned = text.replace(/_{2,}/g, ' blank ');
-    const utterance = new SpeechSynthesisUtterance(cleaned);
-    utterance.lang = /^[a-zA-Z0-9\s.,?!'"()_-]+$/.test(cleaned)
-      ? 'en-US'
-      : i18n.language === 'zh-Hant'
-        ? 'zh-TW'
-        : i18n.language;
-    window.speechSynthesis.speak(utterance);
+  const speakQuestion = async (text: string) => {
+    const player = ttsPlayerRef.current;
+    if (!player) return;
+    if (isPlayingAudio) {
+      player.stop();
+      setIsPlayingAudio(false);
+      setIsLoadingAudio(false);
+      return;
+    }
+    setTtsNotice(null);
+    const formatted = formatQuestionForTts(text, i18n.language);
+    await player.play({
+      text: formatted.text,
+      lang: formatted.lang,
+      audioEngine,
+      teacherStyle,
+      teacherVoice,
+      volume,
+      onLoadingChange: setIsLoadingAudio,
+      onPlayingChange: setIsPlayingAudio,
+      onFallbackToBrowser: (used) => {
+        if (used) setTtsNotice(t('learning.tts_fallback_notice'));
+      },
+      onNoBrowserVoice: () => {
+        setTtsNotice(t('learning.tts_no_voice_notice'));
+      },
+    });
   };
 
   // Keyboard shortcuts: 1-4 for MC, Enter for Next when answered
@@ -282,13 +335,25 @@ export function WrittenScreen({ words, onComplete, onRestart, onOpenSettings }: 
             <span className="text-xs font-bold uppercase tracking-wider text-[#3525CD]">{t('written.title')}</span>
             <button
               type="button"
-              onClick={() => speakQuestion(question.question)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F5F2FF] hover:bg-[#EAE4FF] text-[#3525CD] border border-[#DFD8FF] text-xs font-bold transition-colors cursor-pointer"
+              onClick={() => void speakQuestion(question.question)}
+              disabled={isLoadingAudio}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F5F2FF] hover:bg-[#EAE4FF] text-[#3525CD] border border-[#DFD8FF] text-xs font-bold transition-colors disabled:opacity-60 cursor-pointer"
             >
-              <Volume2 className="w-3.5 h-3.5" />
-              <span>{t('written.read_aloud')}</span>
+              {isLoadingAudio ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : isPlayingAudio ? (
+                <Square className="w-3 h-3 fill-current" />
+              ) : (
+                <Volume2 className="w-3.5 h-3.5" />
+              )}
+              <span>{isPlayingAudio ? t('learning.shortcuts.stop') : t('written.read_aloud')}</span>
             </button>
           </div>
+          {ttsNotice && (
+            <p role="status" className="text-xs font-medium text-[#6E3900] bg-[#FFF4EC] border border-[#FFD7B8] rounded-xl px-3 py-2">
+              {ttsNotice}
+            </p>
+          )}
 
           <h3 className="font-display text-xl sm:text-3xl text-[#1B1B24] font-bold leading-relaxed">
             {question.question}

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Trash2, Edit2, Play, ChevronLeft, Save, Loader2, BookOpen } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { CustomList, Word } from '../types';
+import { localizeDefaultLevel, localizeDefaultTopic } from '../i18n/defaults';
 import { getCustomLists, deleteCustomList, updateCustomList } from '../services/history';
 import { fillWordDetails } from '../services/gemini';
 
@@ -116,21 +117,7 @@ export function HistoryTab({ onStartTest }: Props) {
               editingList.topic &&
               (editingList.title === `[${editingList.level}] ${editingList.topic}` ||
                 editingList.title.startsWith(`[${editingList.level}] ${editingList.topic}`))
-                ? `[${
-                    editingList.level === '國一上學期' ||
-                    editingList.level === '중학교 1학년 1학기' ||
-                    editingList.level === 'Grade 7 Semester 1' ||
-                    editingList.level === '중학교 1학년 1學期'
-                      ? t('setup.defaults.level')
-                      : editingList.level
-                  }] ${
-                    editingList.topic === '學校生活與文具' ||
-                    editingList.topic === 'School Life & Stationery' ||
-                    editingList.topic === '학교 生活과 文具類' ||
-                    editingList.topic === '학교 생활과 문구류'
-                      ? t('setup.defaults.topic')
-                      : editingList.topic
-                  }`
+                ? `[${localizeDefaultLevel(editingList.level, i18n.language)}] ${localizeDefaultTopic(editingList.topic, i18n.language)}`
                 : editingList.title
             }
             onChange={(e) => handleTitleChange(e.target.value)}
@@ -184,20 +171,7 @@ export function HistoryTab({ onStartTest }: Props) {
           list.topic &&
           (list.title === `[${list.level}] ${list.topic}` ||
             list.title.startsWith(`[${list.level}] ${list.topic}`))
-            ? `[${
-                list.level === '國一上學期' ||
-                list.level === '중학교 1학년 1學期' ||
-                list.level === '중학교 1학년 1학기' ||
-                list.level === 'Grade 7 Semester 1'
-                  ? t('setup.defaults.level')
-                  : list.level
-              }] ${
-                list.topic === '學校生活與文具' ||
-                list.topic === 'School Life & Stationery' ||
-                list.topic === '학교 생활과 문구류'
-                  ? t('setup.defaults.topic')
-                  : list.topic
-              }`
+            ? `[${localizeDefaultLevel(list.level, i18n.language)}] ${localizeDefaultTopic(list.topic, i18n.language)}`
             : list.title;
 
         return (

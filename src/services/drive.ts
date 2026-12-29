@@ -49,12 +49,16 @@ export async function getConfigFromDrive(accessToken: string): Promise<AppConfig
     const config = await fileResponse.json();
     return {
       geminiApiKey: config.geminiApiKey || '',
-      calendarName: config.calendarName || 'tutorxyz學習紀錄',
+      calendarName: config.calendarName || '',
+      calendarNameLocked: config.calendarNameLocked,
       configFileName: fileName,
       teacherStyle: config.teacherStyle || 'enthusiastic',
+      teacherVoice: config.teacherVoice,
       geminiModel: config.geminiModel || AUTO_MODEL,
       geminiLiveModel: config.geminiLiveModel || AUTO_MODEL,
-      audioEngine: config.audioEngine || 'ai'
+      audioEngine: config.audioEngine || 'ai',
+      googleDriveSyncEnabled: config.googleDriveSyncEnabled ?? true,
+      googleCalendarSyncEnabled: config.googleCalendarSyncEnabled ?? true,
     };
   } catch (e) {
     if ((e as Error).message !== 'UNAUTHORIZED') {
@@ -86,13 +90,17 @@ export async function saveConfigToDrive(accessToken: string, config: AppConfig):
     const searchData = await searchResponse.json();
     const fileExists = searchData.files && searchData.files.length > 0;
     
-    const fileContent = JSON.stringify({ 
+    const fileContent = JSON.stringify({
       geminiApiKey: config.geminiApiKey,
       calendarName: config.calendarName,
+      calendarNameLocked: Boolean(config.calendarNameLocked),
       teacherStyle: config.teacherStyle,
+      teacherVoice: config.teacherVoice,
       geminiModel: config.geminiModel || AUTO_MODEL,
       geminiLiveModel: config.geminiLiveModel || AUTO_MODEL,
-      audioEngine: config.audioEngine || 'ai'
+      audioEngine: config.audioEngine || 'ai',
+      googleDriveSyncEnabled: config.googleDriveSyncEnabled ?? true,
+      googleCalendarSyncEnabled: config.googleCalendarSyncEnabled ?? false,
     });
     
     let fileId = '';

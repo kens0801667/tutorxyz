@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Word } from '../types';
+import { localizeDefaultLevel, localizeDefaultTopic } from '../i18n/defaults';
 import { HistoryTab } from './HistoryTab';
 import { ApiErrorBanner } from './ApiErrorBanner';
 import { ClassifiedGeminiError } from '../services/gemini';
@@ -51,14 +52,12 @@ export function SetupScreen({
     initialDraft?.inputMode || 'topic'
   );
   const [topic, setTopic] = useState(() => {
-    if (initialDraft?.topic !== undefined) return initialDraft.topic;
-    const saved = localStorage.getItem('last_topic');
-    return saved !== null ? saved : t('setup.defaults.topic');
+    const raw = initialDraft?.topic ?? localStorage.getItem('last_topic') ?? '';
+    return localizeDefaultTopic(raw, i18n.language);
   });
   const [level, setLevel] = useState(() => {
-    if (initialDraft?.level !== undefined) return initialDraft.level;
-    const saved = localStorage.getItem('last_level');
-    return saved !== null ? saved : t('setup.defaults.level');
+    const raw = initialDraft?.level ?? localStorage.getItem('last_level') ?? '';
+    return localizeDefaultLevel(raw, i18n.language);
   });
   const [count, setCount] = useState(() => {
     if (initialDraft?.count !== undefined) return Math.min(20, Math.max(3, initialDraft.count));
@@ -67,13 +66,6 @@ export function SetupScreen({
     return Number.isNaN(parsed) ? 10 : Math.min(20, Math.max(3, parsed));
   });
   const [customText, setCustomText] = useState(initialDraft?.customText || '');
-
-  const hasEditedTopicRef = useRef(
-    initialDraft?.topic !== undefined || localStorage.getItem('last_topic') !== null
-  );
-  const hasEditedLevelRef = useRef(
-    initialDraft?.level !== undefined || localStorage.getItem('last_level') !== null
-  );
 
   const [selectedImage, setSelectedImage] = useState<File | null>(initialDraft?.selectedImage || null);
   const [imagePreview, setImagePreview] = useState<string | null>(initialDraft?.imagePreview || null);
@@ -85,17 +77,11 @@ export function SetupScreen({
   const isMountedRef = useRef(true);
 
   useEffect(() => {
-    if (!hasEditedTopicRef.current) {
-      setTopic(t('setup.defaults.topic'));
-    }
-    if (!hasEditedLevelRef.current) {
-      setLevel(t('setup.defaults.level'));
-    }
-  }, [i18n.language, t]);
+    setTopic((prev) => localizeDefaultTopic(prev, i18n.language));
+    setLevel((prev) => localizeDefaultLevel(prev, i18n.language));
+  }, [i18n.language]);
 
   const handleResetAll = () => {
-    hasEditedLevelRef.current = false;
-    hasEditedTopicRef.current = false;
     setLevel(t('setup.defaults.level'));
     setTopic(t('setup.defaults.topic'));
     localStorage.removeItem('last_level');
@@ -297,7 +283,6 @@ export function SetupScreen({
                         type="button"
                         key={chip}
                         onClick={() => {
-                          hasEditedTopicRef.current = true;
                           setTopic(chip);
                         }}
                         className={`px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold border transition-all cursor-pointer ${
@@ -320,7 +305,6 @@ export function SetupScreen({
                     type="text"
                     value={level}
                     onChange={(e) => {
-                      hasEditedLevelRef.current = true;
                       setLevel(e.target.value);
                     }}
                     className="w-full text-base p-3.5 border-2 border-[#D8D4EB] rounded-2xl focus:border-[#4F46E5] focus:ring-4 focus:ring-[#4F46E5]/15 outline-none transition-all bg-white text-[#1B1B24]"
@@ -334,7 +318,6 @@ export function SetupScreen({
                     type="text"
                     value={topic}
                     onChange={(e) => {
-                      hasEditedTopicRef.current = true;
                       setTopic(e.target.value);
                     }}
                     className="w-full text-base p-3.5 border-2 border-[#D8D4EB] rounded-2xl focus:border-[#4F46E5] focus:ring-4 focus:ring-[#4F46E5]/15 outline-none transition-all bg-white text-[#1B1B24]"

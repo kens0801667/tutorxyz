@@ -158,12 +158,15 @@ async function main() {
     const consoleErrors = [];
     const versionRequests = [];
     const failedAssetResponses = [];
+    let ignoreExternalApiError = false;
 
     cdp.on('Runtime.consoleAPICalled', (params) => {
       if (params.type === 'error') {
         const text = (params.args || []).map((a) => a.value ?? a.description ?? '').join(' ');
         // Expected when Check #4 intentionally clicks Google Sign-In inside headless Chrome
         if (text.includes('[GSI_LOGGER]: Failed to open popup window')) return;
+        // Expected when Check #4b tests Local-First UI with a synthetic dummy API key
+        if (ignoreExternalApiError && (text.includes('Failed to list models') || text.includes('generativelanguage.googleapis.com') || text.includes('API key not valid'))) return;
         consoleErrors.push(text);
       }
     });
@@ -192,21 +195,27 @@ async function main() {
 
     const landingInfo = await cdp.eval(`(() => {
       const select = document.querySelector('#language-selector');
-      const btn = document.querySelector('main button, button[aria-label]');
+      const apiInput = document.querySelector('#onboarding-api-key');
+      const googleBtn = document.querySelector('[data-testid="google-restore-btn"]');
       const overflow = document.documentElement.scrollWidth > document.documentElement.clientWidth;
       return {
         lang: document.documentElement.lang,
         title: document.title,
         hasSelect: Boolean(select),
         selectAria: select?.getAttribute('aria-label') || '',
-        btnType: btn?.getAttribute('type') || '',
+        hasApiInput: Boolean(apiInput),
+        googleBtnType: googleBtn?.getAttribute('type') || '',
         overflow,
       };
     })()`);
 
     assertCheck(
-      'Landing page loads with valid DOM & a11y attributes',
-      landingInfo.hasSelect && landingInfo.selectAria.length > 0 && landingInfo.btnType === 'button' && !landingInfo.overflow,
+      'Landing/onboarding page loads with API key entry, optional Google button & a11y attributes',
+      landingInfo.hasSelect &&
+        landingInfo.selectAria.length > 0 &&
+        landingInfo.hasApiInput &&
+        landingInfo.googleBtnType === 'button' &&
+        !landingInfo.overflow,
       JSON.stringify(landingInfo)
     );
 
@@ -237,18 +246,82 @@ async function main() {
       `requests=${versionRequests.length}, statuses=${versionRequests.map((r) => r.status).join(',')}`
     );
 
-    // 4. Click Google Sign-In button -> verify non-silent feedback (inline role="alert")
+    // 4. Click optional Google Restore button -> verify non-silent feedback (inline role="alert")
     await cdp.eval(`(() => {
-      const btn = document.querySelector('button[type="button"]');
+      const btn = document.querySelector('[data-testid="google-restore-btn"]');
       if (btn) btn.click();
     })()`);
     await sleep(3200);
     const alertText = await cdp.eval(`document.querySelector('[role="alert"]')?.textContent?.trim() || ''`);
     assertCheck(
-      'Google Sign-In shows inline feedback when OAuth popup cannot open',
+      'Optional Google restore button shows inline feedback when OAuth popup cannot open',
       alertText.length > 0,
       alertText || 'No [role="alert"] displayed'
     );
+
+    // 4b. Verify Local-First bypass (no Google login needed) + Gemini API LED + Settings 6 voices + independent Google checkboxes + pre-recorded voice asset
+    ignoreExternalApiError = true;
+    await cdp.eval(`(() => {
+      sessionStorage.setItem('tutorxyz_gemini_api_key', 'AIzaSyDummyKeyForLocalUiVerification123456');
+      localStorage.setItem('tutorxyz_local_config', JSON.stringify({ apiKeyStorageMode: 'session', teacherStyle: 'enthusiastic', teacherVoice: 'Aoede' }));
+    })()`);
+    await cdp.send('Page.reload');
+    await sleep(1800);
+
+    const localFirstInfo = await cdp.eval(`(async () => {
+      const led = document.querySelector('[data-testid="gemini-api-led"]');
+      const hasLed = Boolean(led);
+      if (led) led.click();
+      await new Promise(r => setTimeout(r, 150));
+      const dialog = document.querySelector('[role="dialog"]');
+      const hasDialog = Boolean(dialog);
+      const voiceRes = await fetch('/voices/kore.wav');
+      const hasSetupTablist = Boolean(document.querySelector('[role="tablist"]'));
+      const hasLogoutBtn = Boolean(document.querySelector('[data-testid="header-logout-btn"]'));
+
+      // Open Settings screen to verify 6 voices (without teacher style), storage radios & independent Drive/Calendar checkboxes
+      const settingsBtn = Array.from(document.querySelectorAll('header button')).find(b => b.getAttribute('aria-label')?.includes('設定') || b.getAttribute('title')?.includes('設定'));
+      if (settingsBtn) settingsBtn.click();
+      await new Promise(r => setTimeout(r, 400));
+      const radioGroups = document.querySelectorAll('[role="radiogroup"]');
+      const voiceRadios = radioGroups[0]?.querySelectorAll('[role="radio"]').length || 0;
+      const checkboxes = document.querySelectorAll('#settings-form input[type="checkbox"]').length;
+      const storageRadios = document.querySelectorAll('#settings-form input[name="apiKeyStorageMode"]').length;
+
+      return {
+        hasLed,
+        hasDialog,
+        voiceStatus: voiceRes.status,
+        hasSetupTablist,
+        hasLogoutBtn,
+        radioGroupCount: radioGroups.length,
+        voiceRadios,
+        checkboxes,
+        storageRadios,
+      };
+    })()`);
+    assertCheck(
+      'Local-First mode enters SetupScreen with Gemini LED, Logout button, 6 voices & separate Google checkboxes',
+      localFirstInfo.hasLed &&
+        localFirstInfo.hasDialog &&
+        localFirstInfo.voiceStatus === 200 &&
+        localFirstInfo.hasSetupTablist &&
+        localFirstInfo.hasLogoutBtn &&
+        localFirstInfo.radioGroupCount === 1 &&
+        localFirstInfo.voiceRadios === 6 &&
+        localFirstInfo.checkboxes === 2 &&
+        localFirstInfo.storageRadios === 2,
+      JSON.stringify(localFirstInfo)
+    );
+
+    // Clean up test session key before remaining checks
+    await cdp.eval(`(() => {
+      sessionStorage.removeItem('tutorxyz_gemini_api_key');
+      localStorage.removeItem('tutorxyz_local_config');
+    })()`);
+    await cdp.send('Page.reload');
+    await sleep(1200);
+    ignoreExternalApiError = false;
 
     // 5. Mobile viewport horizontal overflow check
     await cdp.send('Emulation.setDeviceMetricsOverride', {

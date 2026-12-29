@@ -1,13 +1,34 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { ThinkingLevel } from "@google/genai";
 import {
+  buildLocalTeacherScript,
+  buildLocalTeacherScriptSegments,
   classifyAndRankModels,
   classifyGeminiError,
   detectUnambiguousPartialSpellingInTranscript,
   getFastThinkingConfig,
+  getVoiceConfig,
   LiveWordStateMachine,
   RawModelInfo,
+  resolveBcp47Lang,
 } from "../src/services/gemini";
+import { formatQuestionForTts, pickBrowserVoiceForLang } from "../src/services/ttsPlayer";
+import {
+  localizeDefaultLevel,
+  localizeDefaultTopic,
+  resolveEffectiveCalendarName,
+} from "../src/i18n/defaults";
+import { formatLetterGuide } from "../src/components/LearningScreen";
+import { getDefaultVoiceForStyle, TEACHER_VOICES } from "../src/types";
+import {
+  beginApiActivity,
+  getApiActivitySnapshot,
+  pulseLiveActivity,
+  resetApiActivityStats,
+  setLiveActivityState,
+} from "../src/services/apiActivity";
 
 const REALISTIC_2026_MODELS: RawModelInfo[] = [
   { name: "models/gemini-3.1-flash-image-preview", supportedActions: ["generateContent", "countTokens"] },
@@ -278,14 +299,43 @@ assert.equal(detectUnambiguousPartialSpellingInTranscript("schedule s c h e d u 
 assert.equal(detectUnambiguousPartialSpellingInTranscript("schedule s c h e t u l e", "schedule"), null);
 assert.equal(detectUnambiguousPartialSpellingInTranscript("book", "book"), null);
 
-// 6h. Safe hints & opening cue never leak the full word
-const smHint = new LiveWordStateMachine([{ word: "schedule", translation: "時間表" }], "zh-Hant");
+// 6h. Progressive 3-stage hints (first letter+POS -> first+last+blanked example -> first+second+last) never leak full word & keep pass score 100
+const smHint = new LiveWordStateMachine(
+  [
+    {
+      word: "schedule",
+      translation: "時間表",
+      partOfSpeech: "n.",
+      exampleSentence: "Please check your class schedule before Monday.",
+      exampleTranslation: "星期一前請確認你的課表。",
+    },
+  ],
+  "zh-Hant"
+);
 const openingCue = smHint.getOpeningSpeakText();
 assert.ok(openingCue.includes("時間表") && !openingCue.toLowerCase().includes("schedule"));
-const hint1 = smHint.getHintSpeakText();
-const hint2 = smHint.getHintSpeakText();
-assert.ok(hint1.includes("8") && !hint1.toLowerCase().includes("schedule"));
-assert.ok(hint2.includes("S") && !hint2.toLowerCase().includes("schedule"));
+const hint1 = smHint.getHintInfo();
+assert.equal(hint1.hint?.level, 1);
+assert.equal(hint1.hint?.maskedWord, "S _ _ _ _ _ _ _");
+assert.equal(hint1.hint?.partOfSpeech, "n.");
+assert.equal(hint1.hint?.blankedExample, undefined);
+assert.ok(hint1.speakText.includes("S") && !hint1.speakText.toLowerCase().includes("schedule"));
+
+const hint2 = smHint.getHintInfo();
+assert.equal(hint2.hint?.level, 2);
+assert.equal(hint2.hint?.maskedWord, "S _ _ _ _ _ _ E");
+assert.ok(hint2.hint?.blankedExample?.includes("______") && !hint2.hint?.blankedExample?.toLowerCase().includes("schedule"));
+assert.ok(hint2.speakText.includes("S") && hint2.speakText.includes("E") && !hint2.speakText.toLowerCase().includes("schedule"));
+
+const hint3 = smHint.getHintInfo();
+assert.equal(hint3.hint?.level, 3);
+assert.equal(hint3.hint?.maskedWord, "S C _ _ _ _ _ E");
+assert.ok(hint3.speakText.includes("S-C") && hint3.speakText.includes("E") && !hint3.speakText.toLowerCase().includes("schedule"));
+
+// Passing after using hints still awards full score (100)
+const hintPass = smHint.submitStudentSpeech({ heardWord: "schedule", heardLetters: "S-C-H-E-D-U-L-E" });
+assert.equal(hintPass.verdict, "passed_all_completed");
+assert.equal(hintPass.recordedResult?.score, 100);
 
 // 6i. Nonsense / repeated middle spelling ("subject" -> "S-U-B-S-U-B") MUST be rejected and surface heardLetters
 const smSubject = new LiveWordStateMachine([{ word: "subject", translation: "科目" }], "zh-Hant", 4);
@@ -314,4 +364,201 @@ assert.equal(classifyGeminiError(new Error("REQUEST_TIMEOUT")).category, "timeou
 assert.equal(classifyGeminiError(new Error("NO_WORDS_DETECTED")).category, "no_words_detected");
 assert.equal(classifyGeminiError(new Error("NO_WORDS_DETECTED")).isExternalLimit, false);
 
-console.log("ALL MODEL SELECTION, SPELLING GUARDRAIL & ERROR CLASSIFICATION TESTS PASSED!");
+// Test 8: Decoupled TeacherStyle & TeacherVoice selection (6 core voices + legacy migration)
+assert.equal(TEACHER_VOICES.length, 6);
+assert.equal(getDefaultVoiceForStyle("enthusiastic"), "Kore");
+assert.equal(getDefaultVoiceForStyle("strict"), "Fenrir");
+assert.equal(getDefaultVoiceForStyle("socratic"), "Charon");
+assert.equal(getDefaultVoiceForStyle("humorous"), "Puck");
+assert.equal(getVoiceConfig("strict", "Aoede").voiceName, "Aoede");
+assert.equal(getVoiceConfig("strict").voiceName, "Fenrir");
+assert.equal(getVoiceConfig("humorous", "Zephyr").voiceName, "Zephyr");
+
+// Test 9: Gemini API Activity LED tracker counts, live state, and recent log
+resetApiActivityStats();
+const doneText = beginApiActivity("text", "generateVocabulary", "gemini-2.5-flash");
+assert.equal(getApiActivitySnapshot().activeCount, 1);
+assert.equal(getApiActivitySnapshot().isPulsing, true);
+assert.equal(getApiActivitySnapshot().counts.standard, 1);
+doneText("success", "gemini-2.5-flash");
+assert.equal(getApiActivitySnapshot().activeCount, 0);
+assert.equal(getApiActivitySnapshot().recent[0]?.operation, "generateVocabulary");
+assert.equal(getApiActivitySnapshot().recent[0]?.status, "success");
+
+const doneTts = beginApiActivity("tts", "prefetchAudio", "gemini-2.5-flash-preview-tts", true);
+doneTts("rate_limited");
+assert.equal(getApiActivitySnapshot().counts.tts, 1);
+assert.equal(getApiActivitySnapshot().lastErrorKind, "rate_limited");
+
+setLiveActivityState(true, "gemini-2.5-flash-native-audio-preview-12-2025");
+pulseLiveActivity();
+assert.equal(getApiActivitySnapshot().liveConnected, true);
+assert.equal(getApiActivitySnapshot().liveStreaming, true);
+assert.equal(getApiActivitySnapshot().counts.liveSessions, 1);
+setLiveActivityState(false);
+assert.equal(getApiActivitySnapshot().liveConnected, false);
+
+// Test 10: All 7 languages BCP-47 resolution, bilingual script purity, written question TTS formatting & strict voice isolation
+const ALL_7_LANG_CASES: Array<{
+  lang: string;
+  bcp47: string;
+  translation: string;
+  exampleTranslation: string;
+  writtenQuestion: string;
+  expectedBlank: string;
+}> = [
+  {
+    lang: "zh-Hant",
+    bcp47: "zh-TW",
+    translation: "教室",
+    exampleTranslation: "學生在教室裡上課。",
+    writtenQuestion: "學生上課的地方英文是 ___ 。",
+    expectedBlank: "空格",
+  },
+  {
+    lang: "zh-Hans",
+    bcp47: "zh-CN",
+    translation: "教室",
+    exampleTranslation: "学生在教室里上课。",
+    writtenQuestion: "学生上课的地方英文是 ___ 。",
+    expectedBlank: "空格",
+  },
+  {
+    lang: "ja",
+    bcp47: "ja-JP",
+    translation: "教室",
+    exampleTranslation: "生徒は教室で勉強します。",
+    writtenQuestion: "生徒たちが勉強する部屋を英語で ___ と言います。",
+    expectedBlank: "空欄",
+  },
+  {
+    lang: "ko",
+    bcp47: "ko-KR",
+    translation: "교실",
+    exampleTranslation: "학생들은 교실에서 공부합니다.",
+    writtenQuestion: "학생들이 공부하는 방을 영어로 ___ 라고 합니다.",
+    expectedBlank: "빈칸",
+  },
+  {
+    lang: "es",
+    bcp47: "es-ES",
+    translation: "aula",
+    exampleTranslation: "Los estudiantes estudian en el aula.",
+    writtenQuestion: "La sala donde estudian los alumnos es ___ .",
+    expectedBlank: "espacio en blanco",
+  },
+  {
+    lang: "fr",
+    bcp47: "fr-FR",
+    translation: "salle de classe",
+    exampleTranslation: "Les élèves étudient dans la salle de classe.",
+    writtenQuestion: "La pièce où les élèves étudient est ___ .",
+    expectedBlank: "blanc",
+  },
+  {
+    lang: "de",
+    bcp47: "de-DE",
+    translation: "Klassenzimmer",
+    exampleTranslation: "Die Schüler lernen im Klassenzimmer.",
+    writtenQuestion: "Der Raum, in dem Schüler lernen, heißt ___ .",
+    expectedBlank: "Lücke",
+  },
+];
+
+// Simulated zh-TW Windows OS voices (NO ja/ko/es/fr/de voices installed!)
+const WINDOWS_ZHTW_ONLY_VOICES = [
+  { lang: "zh-TW", name: "Microsoft Hanhan - Chinese (Traditional, Taiwan)" },
+  { lang: "en-US", name: "Microsoft Zira - English (United States)" },
+];
+
+for (const tc of ALL_7_LANG_CASES) {
+  assert.equal(resolveBcp47Lang(tc.lang), tc.bcp47);
+
+  const wordObj = {
+    word: "classroom",
+    translation: tc.translation,
+    partOfSpeech: "n.",
+    exampleSentence: "Students study in the classroom.",
+    exampleTranslation: tc.exampleTranslation,
+  };
+
+  // 1) Local teacher script must NOT contain double periods or English meta-instructions
+  const script = buildLocalTeacherScript(wordObj, tc.lang);
+  assert.ok(!script.includes("。。") && !script.includes(".."), `Double punctuation in ${tc.lang}: ${script}`);
+  assert.ok(!script.toLowerCase().includes("read aloud"), `Meta-instruction leaked in ${tc.lang}`);
+  assert.ok(script.includes(tc.exampleTranslation), `Missing example translation in ${tc.lang}`);
+
+  // 2) Bilingual segments must tag English parts as en-US and native parts as exact BCP-47
+  const segs = buildLocalTeacherScriptSegments(wordObj, tc.lang);
+  assert.equal(segs[0]?.lang, "en-US");
+  assert.ok(segs.some((s) => s.lang === tc.bcp47 && s.text.includes(tc.exampleTranslation)));
+  assert.ok(segs.some((s) => s.lang === "en-US" && s.text.includes("Students study in the classroom.")));
+
+  // 3) Written test question TTS formatter must use localized blank word (never English "blank" for CJK/EU)
+  const formattedQ = formatQuestionForTts(tc.writtenQuestion, tc.lang);
+  assert.equal(formattedQ.lang, tc.bcp47);
+  assert.ok(
+    formattedQ.text.includes(tc.expectedBlank),
+    `Expected localized blank "${tc.expectedBlank}" for ${tc.lang}, got: ${formattedQ.text}`
+  );
+  assert.ok(!formattedQ.text.includes("___"), `Raw underscores remained in ${tc.lang}`);
+
+  // 4) Strict browser voice isolation: zh-TW Windows voice MUST NEVER be chosen for ja/ko/es/fr/de
+  const picked = pickBrowserVoiceForLang(WINDOWS_ZHTW_ONLY_VOICES, tc.bcp47);
+  if (tc.lang === "zh-Hant" || tc.lang === "zh-Hans") {
+    assert.ok(picked?.lang.startsWith("zh"), `Expected zh voice for ${tc.lang}`);
+  } else {
+    assert.equal(
+      picked,
+      undefined,
+      `Cross-language voice leak! Picked "${picked?.name}" for ${tc.bcp47}`
+    );
+  }
+}
+
+// Pure English written question should stay en-US with "blank"
+const enFormattedQ = formatQuestionForTts("Students study in the ___ every day.", "ja");
+assert.equal(enFormattedQ.lang, "en-US");
+assert.ok(enFormattedQ.text.includes("blank"));
+
+// Test 11: Static codebase regression audit — ZERO UI components may bypass UnifiedTtsPlayer with raw SpeechSynthesisUtterance
+const componentsDir = path.resolve(process.cwd(), "src", "components");
+for (const file of fs.readdirSync(componentsDir)) {
+  if (!file.endsWith(".tsx") && !file.endsWith(".ts")) continue;
+  const content = fs.readFileSync(path.join(componentsDir, file), "utf8");
+  assert.ok(
+    !content.includes("new SpeechSynthesisUtterance"),
+    `Component ${file} bypasses UnifiedTtsPlayer with raw SpeechSynthesisUtterance!`
+  );
+}
+
+// Test 12: Built-in default level/topic/quick-topic & calendar name follow UI language across all 7 languages,
+// while custom inputs and post-sync locked calendar names stay preserved.
+assert.equal(localizeDefaultLevel("國一上學期", "ja"), "中学1年生1学期");
+assert.equal(localizeDefaultLevel("中学1年生1学期", "ko"), "중학교 1학년 1학기");
+assert.equal(localizeDefaultLevel("康軒國二第三課", "ja"), "康軒國二第三課");
+
+assert.equal(localizeDefaultTopic("學校生活與文具", "ja"), "学校生活と文房具");
+assert.equal(localizeDefaultTopic("動物世界", "ja"), "動物の世界");
+assert.equal(localizeDefaultTopic("動物の世界", "es"), "Mundo animal");
+assert.equal(localizeDefaultTopic("TOEIC 商務英文", "ja"), "TOEIC 商務英文");
+
+// Calendar name follows UI language before sync/customization
+assert.equal(resolveEffectiveCalendarName("", false, "ja"), "tutorxyz 学習履歴");
+assert.equal(resolveEffectiveCalendarName("tutorxyz學習紀錄", false, "ja"), "tutorxyz 学習履歴");
+assert.equal(resolveEffectiveCalendarName("tutorxyz 学習履歴", false, "es"), "Registro tutorxyz");
+// Once synced (calendarNameLocked=true) or manually customized, it stays locked across language switches
+assert.equal(resolveEffectiveCalendarName("tutorxyz學習紀錄", true, "ja"), "tutorxyz學習紀錄");
+assert.equal(resolveEffectiveCalendarName("小明的英文日記", false, "ja"), "小明的英文日記");
+
+// Test 13: Flashcard letter guide NEVER drops trailing consonants (e.g. backpack -> must keep final 'k')
+for (const sample of ["backpack", "library", "schedule", "classroom", "notebook", "breakfast", "light", "building"]) {
+  const guide = formatLetterGuide(sample);
+  assert.equal(
+    guide.replace(/\s*·\s*/g, ""),
+    sample,
+    `formatLetterGuide dropped/altered letters for "${sample}": got "${guide}"`
+  );
+}
+
+console.log("ALL MODEL SELECTION, SPELLING GUARDRAIL, VOICE, 7-LANG TTS, DEFAULTS & API LED TESTS PASSED!");

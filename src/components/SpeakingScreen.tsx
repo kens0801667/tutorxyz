@@ -16,12 +16,13 @@ import {
   X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Word, TestResult, TeacherStyle } from '../types';
+import { Word, TestResult, TeacherStyle, TeacherVoice } from '../types';
 import {
   startLiveSpeakingSession,
   LiveWordResult,
   LiveSpeakingSessionHandle,
   BlindGraderOutcome,
+  HintSnapshot,
   classifyGeminiError,
   ClassifiedGeminiError,
 } from '../services/gemini';
@@ -37,10 +38,19 @@ interface Props {
   onRestart: () => void;
   onOpenSettings?: () => void;
   teacherStyle: TeacherStyle;
+  teacherVoice?: TeacherVoice;
   volume: number;
 }
 
-export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, teacherStyle, volume }: Props) {
+export function SpeakingScreen({
+  words,
+  onComplete,
+  onRestart,
+  onOpenSettings,
+  teacherStyle,
+  teacherVoice,
+  volume,
+}: Props) {
   const { t, i18n } = useTranslation();
   const [isConnecting, setIsConnecting] = useState(true);
   const [connectionError, setConnectionError] = useState<ClassifiedGeminiError | null>(null);
@@ -53,6 +63,7 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
     letters: string;
     verdict: string;
   } | null>(null);
+  const [activeHint, setActiveHint] = useState<HintSnapshot | null>(null);
   const [turnError, setTurnError] = useState<ClassifiedGeminiError | null>(null);
   const [testFinished, setTestFinished] = useState(false);
   const [allWordsDone, setAllWordsDone] = useState(false);
@@ -265,6 +276,7 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
     setConnectionError(null);
     setTurnError(null);
     setLastHeardInfo(null);
+    setActiveHint(null);
     setIsGrading(false);
     setIsConnecting(true);
     setDevLogs([]);
@@ -517,7 +529,11 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
         const workletNode = new AudioWorkletNode(audioCtx, 'pcm-processor');
         workletNodeRef.current = workletNode;
 
-        const sessionPromise = startLiveSpeakingSession(words, teacherStyle, i18n.language, {
+        const sessionPromise = startLiveSpeakingSession(
+          words,
+          teacherStyle,
+          i18n.language,
+          {
           onAudioData: (base64Audio) => {
             if (!isActive) return;
             playAudioChunk(base64Audio);
@@ -540,12 +556,18 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
             waitingForTeacherAudioRef.current = true;
             if (outcome.advancedWord) {
               setLastHeardInfo(null);
-            } else if (outcome.heardWord || outcome.heardLetters) {
-              setLastHeardInfo({
-                word: outcome.heardWord || '',
-                letters: outcome.heardLetters || '',
-                verdict: outcome.verdict,
-              });
+              setActiveHint(null);
+            } else {
+              if (outcome.hintInfo) {
+                setActiveHint(outcome.hintInfo);
+              }
+              if (outcome.heardWord || outcome.heardLetters) {
+                setLastHeardInfo({
+                  word: outcome.heardWord || '',
+                  letters: outcome.heardLetters || '',
+                  verdict: outcome.verdict,
+                });
+              }
             }
           },
           onWordResult: (result, completedCount, totalCount) => {
@@ -649,7 +671,7 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
               setIsConnecting(false);
             }
           },
-        });
+        }, teacherVoice);
 
         workletNode.port.onmessage = (e) => {
           if (!isActive || isFinishedRef.current) return;
@@ -787,7 +809,7 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
       }
       interruptAudioPlayback();
     };
-  }, [words, teacherStyle, i18n.language, retryCount, finalizeTest, stopMicAndSession, closeSessionGracefullyAfterAudio, resetLocalRecordingBuffers, t]);
+  }, [words, teacherStyle, teacherVoice, i18n.language, retryCount, finalizeTest, stopMicAndSession, closeSessionGracefullyAfterAudio, resetLocalRecordingBuffers, t]);
 
   const handleFinish = () => {
     const generatedResults: Partial<TestResult>[] = words.map((w) => {
@@ -826,7 +848,10 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
         session.requestRepeat();
       } else {
         setHelperNotice(t('speaking.helpers.sent_hint'));
-        session.requestHint();
+        const nextHint = session.requestHint();
+        if (nextHint) {
+          setActiveHint(nextHint);
+        }
       }
 
       if (helperTimerRef.current) clearTimeout(helperTimerRef.current);
@@ -916,12 +941,14 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
 
   const currentUntestedWord = words.find((w) => !wordResults[w.word.toLowerCase()]);
   const completedCount = Object.keys(wordResults).length;
-  const currentLetterMask = currentUntestedWord
-    ? currentUntestedWord.word
-        .split('')
-        .map((ch) => (ch === ' ' ? '  ' : '_'))
-        .join(' ')
-    : '';
+  const currentLetterMask = activeHint?.maskedWord
+    ? activeHint.maskedWord
+    : currentUntestedWord
+      ? currentUntestedWord.word
+          .split('')
+          .map((ch) => (ch === ' ' ? '  ' : '_'))
+          .join(' ')
+      : '';
 
   return (
     <div className="flex flex-col h-full max-w-3xl mx-auto px-4 sm:px-6 py-5 sm:py-7 overflow-y-auto gap-4 sm:gap-5">
@@ -1224,7 +1251,26 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
                   <span className="px-3 py-1 rounded-full bg-[#F2EFFF] text-[#3525CD] text-xs font-bold border border-[#DFD8FF]">
                     {t('speaking.letters_count', { count: currentUntestedWord.word.replace(/\s+/g, '').length })}
                   </span>
+                  {activeHint?.partOfSpeech && (
+                    <span className="px-2.5 py-1 rounded-full bg-[#FFEDE3] text-[#6E3900] text-xs font-bold border border-[#FFD7B8]">
+                      {activeHint.partOfSpeech}
+                    </span>
+                  )}
                 </div>
+                {activeHint?.blankedExample && (
+                  <div className="bg-white/90 border border-[#FFD7B8] rounded-xl px-3.5 py-2.5 text-left space-y-1">
+                    <div className="text-[11px] font-bold text-[#9A3412] flex items-center gap-1">
+                      <Lightbulb className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
+                      <span>{t('speaking.hint_example_label')}</span>
+                    </div>
+                    <p className="text-xs sm:text-sm font-semibold text-[#1B1B24] leading-snug">
+                      {activeHint.blankedExample}
+                    </p>
+                    {activeHint.exampleTranslation && (
+                      <p className="text-xs text-[#464555]">{activeHint.exampleTranslation}</p>
+                    )}
+                  </div>
+                )}
                 {lastHeardInfo && (lastHeardInfo.word || lastHeardInfo.letters) && (
                   <div className="inline-flex flex-wrap items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FFF4EC] border border-[#FFD7B8] text-[#9A3412] text-xs font-bold">
                     <span>{t('speaking.heard_prefix')}</span>
@@ -1257,7 +1303,11 @@ export function SpeakingScreen({ words, onComplete, onRestart, onOpenSettings, t
                   className="py-2.5 px-3 bg-[#FFF4EC] border border-[#FFD7B8] hover:bg-[#FFEDE0] text-[#6E3900] rounded-2xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer"
                 >
                   <Lightbulb className="w-4 h-4 text-[#D97706] shrink-0" />
-                  <span className="truncate">{t('speaking.helpers.hint')}</span>
+                  <span className="truncate">
+                    {activeHint
+                      ? `${t('speaking.helpers.hint')} (${activeHint.level}/${activeHint.maxLevel})`
+                      : t('speaking.helpers.hint')}
+                  </span>
                 </button>
                 <button
                   type="button"
