@@ -1,4 +1,4 @@
-name: 自動化回歸測試 (E2E & Gemini Live Voice)
+name: 自動化回歸測試 (Unit, Full E2E & Gemini Live Voice)
 
 on:
   pull_request:
@@ -22,7 +22,7 @@ on:
 
 jobs:
   e2e-browser:
-    name: Layer 2 - Browser UI & Legal E2E
+    name: Layer 0 & 2 - Typecheck, Unit & Full UI/Flow E2E
     runs-on: ubuntu-latest
     steps:
       - name: 取得程式碼
@@ -37,20 +37,31 @@ jobs:
       - name: 安裝依賴
         run: npm ci
 
-      - name: 型別檢查
+      - name: 型別檢查 (npm run lint)
         run: npm run lint
+
+      - name: 執行單元與靜態回歸測試 (npm run test:unit)
+        run: npm run test:unit
 
       - name: 建置本地 dist（當未指定遠端網址時）
         if: ${{ inputs.target_url == '' }}
         run: npm run build
 
-      - name: 執行瀏覽器 E2E 回歸測試
+      - name: 執行全 UI 與全流程瀏覽器 E2E 回歸測試
         run: |
           if [ -n "${{ inputs.target_url }}" ]; then
-            node tests/regression-e2e.mjs --url="${{ inputs.target_url }}"
+            node tests/regression-e2e.mjs --url="${{ inputs.target_url }}" --report="tests/e2e-report.json"
           else
-            npm run test:e2e
+            node tests/regression-e2e.mjs --report="tests/e2e-report.json"
           fi
+
+      - name: 上傳瀏覽器 E2E 回歸測試報表
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-e2e-regression-report
+          path: tests/e2e-report.json
+          if-no-files-found: ignore
 
   live-voice:
     name: Layer 1 - Gemini Live Multi-Language Voice

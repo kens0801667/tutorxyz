@@ -242,6 +242,7 @@ export function MicCheckScreen({ onComplete, onSkip, onCancel, isReady = true }:
             </div>
             <button
               type="button"
+              data-testid="mic-retry-btn"
               onClick={handleRetry}
               className="w-full py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
@@ -293,6 +294,7 @@ export function MicCheckScreen({ onComplete, onSkip, onCancel, isReady = true }:
               <div className="text-left space-y-1.5">
                 <label className="text-xs font-bold text-[#464555] ml-1">{t('mic_check.select_device')}</label>
                 <select
+                  data-testid="mic-device-select"
                   value={selectedDeviceId}
                   onChange={handleDeviceChange}
                   className="w-full p-3 bg-[#FCF8FF] border border-[#D8D4EB] rounded-xl text-[#1B1B24] text-sm font-medium outline-none focus:border-[#4F46E5] transition-all"
@@ -311,6 +313,7 @@ export function MicCheckScreen({ onComplete, onSkip, onCancel, isReady = true }:
         <div className="pt-1 space-y-2.5">
           <button
             type="button"
+            data-testid="mic-continue-btn"
             onClick={() => {
               trackMicCheck({
                 status: hasDetectedSound ? 'completed' : 'skipped',
@@ -351,6 +354,7 @@ export function MicCheckScreen({ onComplete, onSkip, onCancel, isReady = true }:
           {!isReady && onCancel && (
             <button
               type="button"
+              data-testid="mic-cancel-btn"
               onClick={onCancel}
               className="btn-tactile-outline w-full py-2.5 px-4 rounded-xl text-sm font-bold cursor-pointer"
             >

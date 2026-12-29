@@ -52,9 +52,21 @@ node register.js verify
 
 ## 3. 自動化回歸測試 (Regression Testing)
 
-本專案提供兩層自動化回歸測試，可在本機與 GitHub Actions（`.github/workflows/regression.yml`）重複執行：
+本專案提供完整三層自動化回歸測試，所有測項明細請見 **[回歸測試總清單 (docs/REGRESSION_TEST_CHECKLIST.md)](./docs/REGRESSION_TEST_CHECKLIST.md)**。
+每次推送至 `main` 的 **GitHub Pages 部署（`.github/workflows/deploy.yml`）** 與 **Release Please 發佈（`.github/workflows/release-please.yml`）** 皆已強制串接發佈前測試關卡，必須全部通過才會部署或發佈版本。
 
-### Layer 2：瀏覽器前端回歸測試（本地或遠端站點）
+### 一鍵執行發佈前完整回歸驗證（推薦）
+```bash
+# 依序執行：型別檢查 (lint) → 單元與靜態防護 (test:unit) → 正式打包 (build) → 全 UI/流程瀏覽器 E2E (test:e2e)
+npm run test:regression
+```
+
+### Layer 0：單元與靜態防護測試（14 項）
+```bash
+npm run test:unit
+```
+
+### Layer 2：全 UI 元件與全流程瀏覽器 E2E 回歸測試（31 項）
 ```bash
 # 1) 測試本地正式建置 (dist/)
 npm run build
@@ -63,8 +75,8 @@ npm run test:e2e
 # 2) 直接測試遠端正式站 (https://tutorxyz.ken7.me)
 npm run test:e2e:prod
 
-# 或指定任意網址
-node tests/regression-e2e.mjs --url=https://tutorxyz.ken7.me
+# 或指定任意網址並輸出 JSON 報表
+node tests/regression-e2e.mjs --url=https://tutorxyz.ken7.me --report=tests/e2e-report.json
 ```
 
 ### Layer 1：Gemini Live 多語系 16kHz PCM 語音回歸測試

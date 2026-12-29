@@ -218,6 +218,7 @@ export function SetupScreen({
           {inputMode === 'topic' && (
             <button
               type="button"
+              data-testid="setup-reset-all-btn"
               onClick={handleResetAll}
               className="self-start sm:self-center inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-bold text-[#3525CD] bg-[#F5F2FF] hover:bg-[#EAE4FF] rounded-xl border border-[#DFD8FF] transition-colors shrink-0 cursor-pointer"
             >
@@ -244,6 +245,7 @@ export function SetupScreen({
               <button
                 type="button"
                 role="tab"
+                data-testid={`setup-tab-${id}`}
                 aria-selected={active}
                 aria-pressed={active}
                 key={id}
@@ -303,6 +305,7 @@ export function SetupScreen({
                   <label className="block text-sm font-bold text-[#1B1B24]">{t('setup.level_label')}</label>
                   <input
                     type="text"
+                    data-testid="setup-level-input"
                     value={level}
                     onChange={(e) => {
                       setLevel(e.target.value);
@@ -316,6 +319,7 @@ export function SetupScreen({
                   <label className="block text-sm font-bold text-[#1B1B24]">{t('setup.topic_label')}</label>
                   <input
                     type="text"
+                    data-testid="setup-topic-input"
                     value={topic}
                     onChange={(e) => {
                       setTopic(e.target.value);
@@ -340,6 +344,7 @@ export function SetupScreen({
                     <div className="absolute bottom-4 left-0 right-0 flex justify-center gap-4">
                       <button
                         type="button"
+                        data-testid="setup-camera-cancel-btn"
                         onClick={stopCamera}
                         className="px-5 py-2 bg-white/20 backdrop-blur-md text-white rounded-full font-bold hover:bg-white/30 transition-colors cursor-pointer"
                         aria-label={t('setup.camera.cancel')}
@@ -348,6 +353,7 @@ export function SetupScreen({
                       </button>
                       <button
                         type="button"
+                        data-testid="setup-camera-capture-btn"
                         onClick={capturePhoto}
                         className="w-14 h-14 bg-white rounded-full border-4 border-[#4F46E5] shadow-lg hover:scale-105 transition-transform flex items-center justify-center cursor-pointer"
                         aria-label={t('setup.camera.capture')}
@@ -360,6 +366,7 @@ export function SetupScreen({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <button
                       type="button"
+                      data-testid="setup-camera-open-btn"
                       onClick={startCamera}
                       className="flex flex-col items-center justify-center p-6 sm:p-7 border-2 border-dashed border-[#C7C4D8] bg-[#FCF8FF] rounded-2xl hover:border-[#4F46E5] hover:bg-[#F5F2FF] transition-all group cursor-pointer"
                     >
@@ -371,6 +378,7 @@ export function SetupScreen({
 
                     <button
                       type="button"
+                      data-testid="setup-image-upload-btn"
                       onClick={() => fileInputRef.current?.click()}
                       className="flex flex-col items-center justify-center p-6 sm:p-7 border-2 border-dashed border-[#C7C4D8] bg-[#FCF8FF] rounded-2xl hover:border-[#4F46E5] hover:bg-[#F5F2FF] transition-all group cursor-pointer"
                     >
@@ -386,6 +394,7 @@ export function SetupScreen({
                   <img src={imagePreview} alt="Selected vocabulary list" className="w-full h-48 sm:h-64 object-contain" />
                   <button
                     type="button"
+                    data-testid="setup-image-clear-btn"
                     onClick={clearImage}
                     className="absolute top-3 right-3 p-2 bg-white/95 text-[#1B1B24] rounded-full shadow-sm hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
                     aria-label={t('setup.camera.clear')}
@@ -410,6 +419,7 @@ export function SetupScreen({
               <label className="block text-sm sm:text-base font-bold text-[#1B1B24]">{t('setup.text_label')}</label>
               <p className="text-xs sm:text-sm text-[#464555]">{t('setup.text_hint')}</p>
               <textarea
+                data-testid="setup-text-input"
                 value={customText}
                 onChange={(e) => setCustomText(e.target.value)}
                 className="w-full h-44 text-base p-4 border-2 border-[#D8D4EB] rounded-2xl focus:border-[#4F46E5] focus:ring-4 focus:ring-[#4F46E5]/15 outline-none transition-all resize-none bg-white text-[#1B1B24]"
@@ -435,6 +445,7 @@ export function SetupScreen({
 
               <input
                 type="range"
+                data-testid="setup-count-slider"
                 min="3"
                 max="20"
                 value={count}
@@ -461,6 +472,7 @@ export function SetupScreen({
             )}
             <button
               type="button"
+              data-testid="setup-start-btn"
               onClick={handleStart}
               disabled={isStartDisabled}
               className="btn-tactile-primary w-full py-4 px-6 rounded-2xl text-lg sm:text-xl font-bold disabled:opacity-45 disabled:cursor-not-allowed flex items-center justify-center gap-2.5 cursor-pointer"

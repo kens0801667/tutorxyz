@@ -142,6 +142,7 @@ export function ReportScreen({
         {calendarSyncStatus === 'not_connected' && onRetryCalendarSync && (
           <button
             type="button"
+            data-testid="report-calendar-connect-btn"
             onClick={() => onRetryCalendarSync(true)}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#F5F2FF] hover:bg-[#EAE4FF] border border-[#D5CEFF] text-[#3525CD] text-xs sm:text-sm font-bold self-start md:self-center shrink-0 transition-colors cursor-pointer"
           >
@@ -273,6 +274,7 @@ export function ReportScreen({
             <div className="flex items-center gap-2.5 shrink-0">
               <button
                 type="button"
+                data-testid="report-weak-listen-btn"
                 onClick={() => pronounceWord(weakWords[0].word)}
                 className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-white border border-[#FFD7B8] text-[#3525CD] hover:bg-[#F5F2FF] font-bold text-xs sm:text-sm transition-colors cursor-pointer"
               >
@@ -282,6 +284,7 @@ export function ReportScreen({
               {onPracticeMistakes && (
                 <button
                   type="button"
+                  data-testid="report-weak-practice-btn"
                   onClick={() => onPracticeMistakes(weakWords)}
                   className="btn-tactile-primary flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm cursor-pointer"
                 >
@@ -309,6 +312,7 @@ export function ReportScreen({
               <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
                 <button
                   type="button"
+                  data-testid={`report-word-listen-${index}`}
                   onClick={() => pronounceWord(word.word)}
                   className="w-10 h-10 rounded-full bg-[#F2EFFF] text-[#3525CD] hover:bg-[#E4DDFF] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
                   aria-label={`${t('report.listen_word')} ${word.word}`}
@@ -361,6 +365,7 @@ export function ReportScreen({
           {weakWords.length > 0 && onPracticeMistakes && (
             <button
               type="button"
+              data-testid="report-bottom-practice-btn"
               onClick={() => onPracticeMistakes(weakWords)}
               className="btn-tactile-primary w-full sm:w-auto px-7 py-3.5 rounded-2xl text-sm sm:text-base font-bold flex items-center justify-center gap-2 cursor-pointer"
             >
@@ -370,6 +375,7 @@ export function ReportScreen({
           )}
           <button
             type="button"
+            data-testid="report-restart-btn"
             onClick={onRestart}
             className="btn-tactile-outline w-full sm:w-auto px-7 py-3.5 rounded-2xl text-sm sm:text-base font-bold flex items-center justify-center gap-2 cursor-pointer"
           >

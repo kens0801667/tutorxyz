@@ -770,16 +770,15 @@ export function SpeakingScreen({
         waitingForTeacherAudioRef.current = true;
         session.startOpening();
       } catch (error) {
+        if (!isActive) return;
         console.error('Failed to initialize live session:', error);
-        if (isActive) {
-          setConnectionError(classifyGeminiError(error));
-          setIsConnecting(false);
-          trackSpeakingResult({
-            action: 'error',
-            totalWords: words.length,
-            teacherStyle,
-          });
-        }
+        setConnectionError(classifyGeminiError(error));
+        setIsConnecting(false);
+        trackSpeakingResult({
+          action: 'error',
+          totalWords: words.length,
+          teacherStyle,
+        });
       }
     };
 
@@ -966,6 +965,7 @@ export function SpeakingScreen({
 
         <button
           type="button"
+          data-testid="speaking-exit-btn"
           onClick={() => {
             trackSpeakingResult({
               action: 'abandoned',
@@ -1045,6 +1045,7 @@ export function SpeakingScreen({
             <div className="flex flex-col gap-3">
               <button
                 type="button"
+                data-testid="speaking-retry-connect-btn"
                 onClick={() => setRetryCount((c) => c + 1)}
                 className="btn-tactile-primary w-full py-3 rounded-2xl font-bold flex items-center justify-center gap-2 cursor-pointer"
               >
@@ -1053,6 +1054,7 @@ export function SpeakingScreen({
               </button>
               <button
                 type="button"
+                data-testid="speaking-error-finish-btn"
                 onClick={handleManualFinish}
                 className="btn-tactile-outline w-full py-3 rounded-2xl font-bold flex items-center justify-center gap-2 cursor-pointer"
               >
@@ -1116,6 +1118,7 @@ export function SpeakingScreen({
 
             <button
               type="button"
+              data-testid="speaking-next-written-btn"
               onClick={handleFinish}
               className="btn-tactile-primary w-full py-4 px-6 rounded-2xl font-bold text-base sm:text-lg flex items-center justify-center gap-2 cursor-pointer"
             >
@@ -1289,6 +1292,7 @@ export function SpeakingScreen({
               <div className="grid grid-cols-3 gap-2.5">
                 <button
                   type="button"
+                  data-testid="speaking-repeat-btn"
                   onClick={() => sendTeacherHelper('repeat')}
                   disabled={allWordsDone || isSendingHelper}
                   className="py-2.5 px-3 bg-white border border-[#D8D4EB] hover:border-[#4F46E5] hover:bg-[#F5F2FF] text-[#1B1B24] hover:text-[#3525CD] rounded-2xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer"
@@ -1298,6 +1302,7 @@ export function SpeakingScreen({
                 </button>
                 <button
                   type="button"
+                  data-testid="speaking-hint-btn"
                   onClick={() => sendTeacherHelper('hint')}
                   disabled={allWordsDone || isSendingHelper}
                   className="py-2.5 px-3 bg-[#FFF4EC] border border-[#FFD7B8] hover:bg-[#FFEDE0] text-[#6E3900] rounded-2xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer"
@@ -1311,6 +1316,7 @@ export function SpeakingScreen({
                 </button>
                 <button
                   type="button"
+                  data-testid="speaking-skip-btn"
                   onClick={() => sendTeacherHelper('skip')}
                   disabled={allWordsDone || isSendingHelper}
                   className="py-2.5 px-3 bg-white border border-[#D8D4EB] hover:bg-[#F0ECF9] text-[#464555] rounded-2xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer"
@@ -1330,6 +1336,7 @@ export function SpeakingScreen({
                 <div className="flex items-center gap-2 min-w-0 flex-1 max-w-xs">
                   <Mic className="w-4 h-4 text-[#006E4C] shrink-0" />
                   <select
+                    data-testid="speaking-device-select"
                     value={selectedDeviceId}
                     onChange={handleMicDeviceChange}
                     aria-label={t('mic_check.select_device')}
@@ -1347,6 +1354,7 @@ export function SpeakingScreen({
               )}
               <button
                 type="button"
+                data-testid="speaking-finish-early-btn"
                 onClick={handleManualFinish}
                 className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl font-bold text-xs sm:text-sm transition-colors cursor-pointer shrink-0 ${
                   allWordsDone || completedCount >= words.length

@@ -1,31 +1,43 @@
 name: 自動部署到 GitHub Pages
 
-# 設定觸發條件：當程式碼推送到 main 分支時執行
+# 設定觸發條件：當程式碼推送到 main/master 分支，或手動觸發時執行
 on:
   push:
     branches:
       - main
       - master
+  workflow_dispatch:
+
+# 同一分支僅保留最新一次部署，避免舊建置覆蓋新版本
+concurrency:
+  group: pages-deploy-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
+  pre-deploy-regression:
+    name: 發佈前回歸測試 (Lint + Unit + Build + Full E2E)
     runs-on: ubuntu-latest
-    permissions:
-      contents: write # 賦予機器人寫入權限
 
     steps:
       - name: 取得最新程式碼
         uses: actions/checkout@v4
 
-      - name: 設定 Node.js 環境
+      - name: 設定 Node.js 22 環境
         uses: actions/setup-node@v4
         with:
-          node-version: '20' # 使用最新的 Node.js 穩定版
+          node-version: '22'
+          cache: 'npm'
 
-      - name: 安裝依賴套件 (npm install)
-        run: npm install
+      - name: 安裝依賴套件 (npm ci)
+        run: npm ci
 
-      - name: 執行打包 (npm run build)
+      - name: 步驟 1/4：TypeScript 型別檢查 (npm run lint)
+        run: npm run lint
+
+      - name: 步驟 2/4：執行單元與靜態防護回歸測試 (npm run test:unit)
+        run: npm run test:unit
+
+      - name: 步驟 3/4：執行正式打包 (npm run build)
         run: npm run build
         env:
           VITE_GA_MEASUREMENT_ID: ${{ secrets.VITE_GA_MEASUREMENT_ID || vars.VITE_GA_MEASUREMENT_ID }}
@@ -33,8 +45,40 @@ jobs:
           VITE_BUILD_NUMBER: ${{ github.run_number }}
           VITE_GIT_SHA: ${{ github.sha }}
 
+      - name: 步驟 4/4：執行全 UI 與全流程瀏覽器 E2E 回歸測試
+        run: node tests/regression-e2e.mjs --report=tests/e2e-report.json
+
+      - name: 上傳 E2E 測試報告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pre-deploy-e2e-report
+          path: tests/e2e-report.json
+          if-no-files-found: ignore
+
+      - name: 封存已驗證的建置產物 (dist)
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-dist
+          path: dist
+          retention-days: 1
+
+  deploy:
+    name: 部署已通過測試的版本到 GitHub Pages
+    needs: pre-deploy-regression
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # 賦予機器人寫入 gh-pages 分支權限
+
+    steps:
+      - name: 下載已通過回歸測試的建置產物 (dist)
+        uses: actions/download-artifact@v4
+        with:
+          name: verified-dist
+          path: ./dist
+
       - name: 部署到 gh-pages 分支
         uses: peaceiris/actions-gh-pages@v3
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./dist # 將這個資料夾的內容發布出去
+          publish_dir: ./dist

@@ -330,6 +330,7 @@ export function LoginScreen({
                   />
                   <button
                     type="button"
+                    data-testid="onboarding-toggle-key-visibility"
                     onClick={() => setShowApiKey((v) => !v)}
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-xl text-[#464555] hover:bg-[#F0ECF9] flex items-center justify-center transition-colors cursor-pointer"
                     aria-label={showApiKey ? t('settings.hide_key') : t('settings.show_key')}
@@ -341,6 +342,7 @@ export function LoginScreen({
                 <label className="inline-flex items-center gap-2 cursor-pointer select-none text-xs sm:text-sm text-[#464555] font-medium">
                   <input
                     type="checkbox"
+                    data-testid="onboarding-session-only"
                     checked={sessionOnly}
                     onChange={(e) => setSessionOnly(e.target.checked)}
                     className="w-4 h-4 rounded accent-[#3525CD] cursor-pointer shrink-0"
@@ -354,6 +356,7 @@ export function LoginScreen({
 
                 <button
                   type="button"
+                  data-testid="onboarding-start-btn"
                   onClick={handleContinue}
                   disabled={!apiKey.trim() || isValidating}
                   className="btn-tactile-primary w-full py-3.5 px-6 rounded-2xl font-bold text-base sm:text-lg disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 cursor-pointer"
@@ -383,6 +386,7 @@ export function LoginScreen({
             {onOpenInfoGuide && (
               <button
                 type="button"
+                data-testid="landing-info-footer-link"
                 onClick={() => onOpenInfoGuide('google')}
                 className="text-[#3525CD] hover:underline font-bold cursor-pointer"
               >

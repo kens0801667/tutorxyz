@@ -102,6 +102,7 @@ export function HistoryTab({ onStartTest }: Props) {
         <div className="flex items-center gap-3 mb-4">
           <button
             type="button"
+            data-testid="history-edit-back-btn"
             onClick={() => setEditingList(null)}
             disabled={isSaving}
             className="w-10 h-10 bg-[#F5F2FF] hover:bg-[#E7E1FF] rounded-full flex items-center justify-center transition-colors disabled:opacity-50 cursor-pointer shrink-0"
@@ -111,6 +112,7 @@ export function HistoryTab({ onStartTest }: Props) {
           </button>
           <input
             type="text"
+            data-testid="history-edit-title-input"
             value={
               editingList.source === 'topic' &&
               editingList.level &&
@@ -126,6 +128,7 @@ export function HistoryTab({ onStartTest }: Props) {
           />
           <button
             type="button"
+            data-testid="history-edit-save-btn"
             onClick={handleSaveEdit}
             disabled={isSaving}
             className="btn-tactile-primary flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold disabled:opacity-50 shrink-0 cursor-pointer"
@@ -138,6 +141,7 @@ export function HistoryTab({ onStartTest }: Props) {
         <div className="space-y-2">
           <label className="block text-sm font-bold text-[#1B1B24]">{t('setup.history.edit_title')}</label>
           <textarea
+            data-testid="history-edit-textarea"
             value={editText}
             onChange={(e) => setEditText(e.target.value)}
             disabled={isSaving}
@@ -193,6 +197,7 @@ export function HistoryTab({ onStartTest }: Props) {
               <div className="flex gap-1.5 shrink-0">
                 <button
                   type="button"
+                  data-testid="history-edit-btn"
                   onClick={() => handleEdit(list)}
                   className="w-9 h-9 text-[#464555] hover:text-[#3525CD] hover:bg-[#F2EFFF] rounded-xl flex items-center justify-center transition-colors cursor-pointer"
                   title={t('setup.history.edit_label')}
@@ -202,6 +207,7 @@ export function HistoryTab({ onStartTest }: Props) {
                 </button>
                 <button
                   type="button"
+                  data-testid="history-delete-btn"
                   onClick={() => handleDelete(list.id)}
                   className="w-9 h-9 text-[#464555] hover:text-[#BA1A1A] hover:bg-red-50 rounded-xl flex items-center justify-center transition-colors cursor-pointer"
                   title={t('setup.history.delete_label')}
@@ -213,6 +219,7 @@ export function HistoryTab({ onStartTest }: Props) {
             </div>
             <button
               type="button"
+              data-testid="history-start-btn"
               onClick={() => onStartTest(list.words, list.title, t('setup.history_label'))}
               className="btn-tactile-soft-indigo w-full py-2.5 px-4 font-bold text-sm rounded-xl flex items-center justify-center gap-2 cursor-pointer"
             >

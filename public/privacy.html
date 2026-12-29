@@ -59,6 +59,12 @@
             background: var(--primary-soft);
             border-color: #c7d2fe;
         }
+        .nav-actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
         .nav-secondary {
             color: var(--text-muted);
             text-decoration: none;
@@ -67,6 +73,39 @@
         }
         .nav-secondary:hover {
             color: var(--primary);
+        }
+        .lang-switch {
+            display: inline-flex;
+            align-items: center;
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 9999px;
+            padding: 3px;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+        }
+        .lang-btn {
+            appearance: none;
+            border: none;
+            background: transparent;
+            color: var(--text-muted);
+            font-family: inherit;
+            font-size: 0.85rem;
+            font-weight: 600;
+            padding: 5px 12px;
+            border-radius: 9999px;
+            cursor: pointer;
+            transition: background-color 0.15s, color 0.15s;
+        }
+        .lang-btn:hover {
+            color: var(--primary);
+        }
+        .lang-btn.active {
+            background: var(--primary);
+            color: #ffffff;
+        }
+        .lang-btn:focus-visible {
+            outline: 2px solid var(--primary);
+            outline-offset: 2px;
         }
         .container {
             width: 100%;
@@ -138,8 +177,17 @@
         .scope-box ul:last-child {
             margin-bottom: 0;
         }
+        .lang-note {
+            margin-top: 2rem;
+            padding: 12px 16px;
+            background: #f8fafc;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            font-size: 0.875rem;
+            color: var(--text-muted);
+        }
         .footer {
-            margin-top: 2.5rem;
+            margin-top: 1.75rem;
             padding-top: 20px;
             border-top: 1px solid var(--border);
             font-size: 0.9rem;
@@ -164,12 +212,18 @@
     </style>
 </head>
 <body>
-    <nav class="top-nav" aria-label="頁面導覽">
-        <a href="/" class="back-link">← 返回 tutorxyz 首頁</a>
-        <a href="/terms.html" class="nav-secondary">檢視服務條款</a>
+    <nav class="top-nav" id="top-nav" aria-label="頁面導覽">
+        <a href="/" class="back-link" id="back-link">← 返回 tutorxyz 首頁</a>
+        <div class="nav-actions">
+            <a href="/terms.html" class="nav-secondary" id="nav-secondary">檢視服務條款</a>
+            <div class="lang-switch" role="group" aria-label="語言切換 / Language">
+                <button type="button" class="lang-btn active" data-lang="zh-Hant" aria-pressed="true">繁中</button>
+                <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">English</button>
+            </div>
+        </div>
     </nav>
 
-    <main class="container">
+    <main class="container" id="legal-content">
         <h1>隱私權政策</h1>
         <p>歡迎使用 tutorxyz（以下簡稱「本服務」）。我們非常重視您的隱私權，並致力於保護您的個人資料。本隱私權政策旨在說明我們如何收集、使用、披露及保護您在使用本服務時提供的資訊。</p>
 
@@ -223,13 +277,175 @@
         <p>如果您對本隱私權政策有任何疑問，請透過以下方式與我們聯繫：</p>
         <p>Email: <a href="mailto:support@tutorxyz.ken7.me">support@tutorxyz.ken7.me</a></p>
 
+        <p class="lang-note">語言版本說明：本隱私權政策提供繁體中文與英文版本。如不同語言版本之間有任何歧異，概以繁體中文版本為準。</p>
+
         <div class="footer">
-            <span>最後更新日期：2026年12月27日</span>
+            <span>最後更新日期：2026年12月29日</span>
             <div class="footer-links">
                 <a href="/">返回首頁</a>
                 <a href="/terms.html">服務條款</a>
             </div>
         </div>
     </main>
+
+    <template id="tpl-en">
+        <h1>Privacy Policy</h1>
+        <p>Welcome to tutorxyz (the "Service"). We value your privacy and are committed to protecting your personal data. This Privacy Policy explains how we collect, use, disclose, and safeguard the information you provide when using the Service.</p>
+
+        <h2>1. Information We Collect</h2>
+        <p>tutorxyz adopts a local-first architecture. You can use all core learning features with your own Gemini API key without signing in to a Google account (your settings and key are stored only in your browser's local or session storage). Only when you optionally enable Google Cloud integration and authorize sign-in do we collect the information required for those features via Google OAuth:</p>
+        <ul>
+            <li>Your email address: used for account verification and communication.</li>
+            <li>Your basic public profile information (such as name and profile picture): used to personalize the user interface.</li>
+            <li>Your Google User ID: used to distinguish user accounts.</li>
+            <li>Anonymous usage and environment analytics (via Google Analytics 4 and Sentry): including page views, device type, operating system, browser language, time zone, speech and audio support status, and de-identified learning workflow interaction statistics (never including your AI API keys or personal sensitive tokens).</li>
+        </ul>
+
+        <h2>2. How We Use Information</h2>
+        <p>We use the collected information for the following purposes:</p>
+        <ul>
+            <li>To provide and maintain the core features of the Service (such as AI vocabulary tutoring).</li>
+            <li>To verify your identity.</li>
+            <li>To deliver a personalized learning experience.</li>
+            <li>To improve the performance and quality of the Service.</li>
+        </ul>
+
+        <h2>3. Google User Data Policy</h2>
+        <div class="scope-box">
+            <p>tutorxyz's use and transfer to any other app of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Google API Services User Data Policy</a>, including the Limited Use requirements. Below is how we access, use, store, and share Google user data:</p>
+            <ul>
+                <li><strong>Access:</strong> Google account integration is completely optional and can be enabled independently: we request <code>.../auth/drive.appdata</code> to sync app settings across devices, and <code>.../auth/calendar</code> and <code>.../auth/calendar.events</code> to create a dedicated "tutorxyz" calendar and record learning scores.</li>
+                <li><strong>Use:</strong> All accessed data is used solely to provide AI tutoring features, track learning progress, and save your personal settings. We never use your data for any purpose unrelated to the app's functionality.</li>
+                <li><strong>Store:</strong> Your learning records are stored in your Google Calendar, and your AI key and settings are stored in the private application data folder of your Google Drive. tutorxyz servers do not store your secret keys or learning details.</li>
+                <li><strong>Share:</strong> We <strong>never</strong> sell, rent, or share your Google user data with any third party, nor use it for advertising, market research, or any commercial monetization purposes.</li>
+            </ul>
+        </div>
+
+        <h2>4. Data Access and Third-Party Sharing</h2>
+        <p>We do not sell or rent your personal data to third parties. We will not share your personal information with other companies, organizations, or individuals except under the following circumstances:</p>
+        <ul>
+            <li>With your explicit consent.</li>
+            <li>When disclosure is required by law, legal process, or governmental request.</li>
+            <li>To protect the rights, property, or safety of the Service, our users, or the public.</li>
+        </ul>
+
+        <h2>5. Data Security</h2>
+        <p>We implement reasonable technical and organizational measures to protect your personal data against unauthorized access, alteration, disclosure, or destruction.</p>
+
+        <h2>6. Your Rights (Data Deletion Requests)</h2>
+        <p>You may revoke access granted to the Service at any time. If you wish to request deletion of personal data stored by us, please contact us by email. After receiving your request and verifying your identity, we will delete the relevant data within a reasonable timeframe.</p>
+
+        <h2>7. Policy Updates</h2>
+        <p>We may update this Privacy Policy from time to time. We encourage you to review this page periodically for the latest information. Any changes take effect immediately upon posting.</p>
+
+        <h2>8. Contact Us</h2>
+        <p>If you have any questions about this Privacy Policy, please contact us at:</p>
+        <p>Email: <a href="mailto:support@tutorxyz.ken7.me">support@tutorxyz.ken7.me</a></p>
+
+        <p class="lang-note">Language Notice: This Privacy Policy is provided in Traditional Chinese and English. In the event of any discrepancy between versions, the Traditional Chinese version shall prevail.</p>
+
+        <div class="footer">
+            <span>Last updated: December 29, 2026</span>
+            <div class="footer-links">
+                <a href="/">Back to Home</a>
+                <a href="/terms.html">Terms of Service</a>
+            </div>
+        </div>
+    </template>
+
+    <script>
+        (function () {
+            var STORAGE_KEY = 'tutorxyz_legal_lang';
+            var mainEl = document.getElementById('legal-content');
+            var tplEn = document.getElementById('tpl-en');
+            var topNav = document.getElementById('top-nav');
+            var backLink = document.getElementById('back-link');
+            var navSecondary = document.getElementById('nav-secondary');
+            var buttons = document.querySelectorAll('.lang-btn');
+            var zhHtml = mainEl.innerHTML;
+            var enHtml = tplEn ? tplEn.innerHTML : zhHtml;
+
+            var UI_TEXT = {
+                'zh-Hant': {
+                    htmlLang: 'zh-Hant-TW',
+                    title: '隱私權政策 - tutorxyz',
+                    navAria: '頁面導覽',
+                    back: '← 返回 tutorxyz 首頁',
+                    secondary: '檢視服務條款'
+                },
+                en: {
+                    htmlLang: 'en',
+                    title: 'Privacy Policy - tutorxyz',
+                    navAria: 'Page navigation',
+                    back: '← Back to tutorxyz',
+                    secondary: 'View Terms of Service'
+                }
+            };
+
+            function normalizeLang(value) {
+                if (!value) return null;
+                var lower = String(value).trim().toLowerCase();
+                if (lower === 'en' || lower.indexOf('en-') === 0) return 'en';
+                if (lower === 'zh' || lower.indexOf('zh-') === 0) return 'zh-Hant';
+                return null;
+            }
+
+            function detectInitialLang() {
+                try {
+                    var params = new URLSearchParams(window.location.search);
+                    var fromQuery = normalizeLang(params.get('lang'));
+                    if (fromQuery) return fromQuery;
+                } catch (e) {}
+
+                try {
+                    var fromSession = normalizeLang(sessionStorage.getItem(STORAGE_KEY));
+                    if (fromSession) return fromSession;
+                } catch (e) {}
+
+                try {
+                    var appLang = localStorage.getItem('i18nextLng');
+                    if (appLang) {
+                        return appLang.toLowerCase().indexOf('zh') === 0 ? 'zh-Hant' : 'en';
+                    }
+                } catch (e) {}
+
+                var browserLang = (navigator.language || '').toLowerCase();
+                return browserLang.indexOf('zh') === 0 ? 'zh-Hant' : 'en';
+            }
+
+            function applyLang(lang, persist) {
+                var resolved = lang === 'en' ? 'en' : 'zh-Hant';
+                var meta = UI_TEXT[resolved];
+
+                document.documentElement.lang = meta.htmlLang;
+                document.title = meta.title;
+                if (topNav) topNav.setAttribute('aria-label', meta.navAria);
+                if (backLink) backLink.textContent = meta.back;
+                if (navSecondary) navSecondary.textContent = meta.secondary;
+
+                mainEl.innerHTML = resolved === 'en' ? enHtml : zhHtml;
+
+                buttons.forEach(function (btn) {
+                    var isActive = btn.getAttribute('data-lang') === resolved;
+                    btn.classList.toggle('active', isActive);
+                    btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+                });
+
+                if (persist) {
+                    try {
+                        sessionStorage.setItem(STORAGE_KEY, resolved);
+                    } catch (e) {}
+                }
+            }
+
+            buttons.forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    applyLang(btn.getAttribute('data-lang'), true);
+                });
+            });
+
+            applyLang(detectInitialLang(), false);
+        })();
+    </script>
 </body>
 </html>

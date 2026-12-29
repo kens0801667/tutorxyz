@@ -11,9 +11,11 @@
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
+    "test:unit": "tsx tests/model-selection.test.ts",
     "test:live": "tsx tests/regression-live.ts",
     "test:e2e": "node tests/regression-e2e.mjs",
     "test:e2e:prod": "node tests/regression-e2e.mjs --url=https://tutorxyz.ken7.me",
+    "test:regression": "npm run lint && npm run test:unit && npm run build && npm run test:e2e",
     "release": "standard-version"
   },
   "dependencies": {

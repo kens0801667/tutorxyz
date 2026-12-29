@@ -133,6 +133,7 @@ export function ApiActivityIndicator({ onOpenSettings }: Props) {
               {activity.counts.total > 0 && (
                 <button
                   type="button"
+                  data-testid="api-led-clear-btn"
                   onClick={resetApiActivityStats}
                   className="p-1.5 rounded-lg text-[#464555] hover:bg-[#EAE4FF] hover:text-[#3525CD] transition-colors cursor-pointer"
                   title={t('api_led.clear_stats')}
@@ -143,6 +144,7 @@ export function ApiActivityIndicator({ onOpenSettings }: Props) {
               )}
               <button
                 type="button"
+                data-testid="api-led-close-btn"
                 onClick={() => setOpen(false)}
                 className="p-1.5 rounded-lg text-[#464555] hover:bg-[#EAE4FF] transition-colors cursor-pointer"
                 aria-label={t('settings.cancel')}
@@ -232,6 +234,7 @@ export function ApiActivityIndicator({ onOpenSettings }: Props) {
             {onOpenSettings && (
               <button
                 type="button"
+                data-testid="api-led-settings-btn"
                 onClick={() => {
                   setOpen(false);
                   onOpenSettings();

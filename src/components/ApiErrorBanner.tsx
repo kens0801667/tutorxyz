@@ -63,6 +63,7 @@ export function ApiErrorBanner({
   return (
     <div
       role="alert"
+      data-testid="api-error-banner"
       className={`rounded-2xl border ${containerStyle} ${compact ? 'p-4' : 'p-5'} text-left space-y-3`}
     >
       <div className="flex items-start gap-3">
@@ -90,6 +91,7 @@ export function ApiErrorBanner({
         {onDismiss && (
           <button
             type="button"
+            data-testid="api-error-dismiss-btn"
             onClick={onDismiss}
             aria-label={t('settings.cancel')}
             className="p-1 rounded-lg hover:bg-black/5 transition-colors shrink-0 cursor-pointer"
@@ -104,6 +106,7 @@ export function ApiErrorBanner({
           {onRetry && (
             <button
               type="button"
+              data-testid="api-error-retry-btn"
               onClick={onRetry}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#3525CD] hover:bg-[#2A1CB3] text-white text-xs font-bold transition-colors cursor-pointer"
             >
@@ -114,6 +117,7 @@ export function ApiErrorBanner({
           {onOpenSettings && (
             <button
               type="button"
+              data-testid="api-error-settings-btn"
               onClick={onOpenSettings}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white/90 hover:bg-white border border-current/20 text-xs font-bold transition-colors cursor-pointer"
             >

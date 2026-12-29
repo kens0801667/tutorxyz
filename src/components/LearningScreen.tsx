@@ -272,6 +272,7 @@ export function LearningScreen({
           <div className="inline-flex bg-[#F0ECF9] p-0.5 rounded-full border border-[#DFDCF0] text-xs font-bold">
             <button
               type="button"
+              data-testid="learning-engine-ai"
               onClick={() => toggleAudioEngine('ai')}
               className={`px-2.5 py-1.5 rounded-full flex items-center gap-1 transition-all cursor-pointer ${
                 localAudioEngine === 'ai'
@@ -285,6 +286,7 @@ export function LearningScreen({
             </button>
             <button
               type="button"
+              data-testid="learning-engine-browser"
               onClick={() => toggleAudioEngine('browser')}
               className={`px-2.5 py-1.5 rounded-full flex items-center gap-1 transition-all cursor-pointer ${
                 localAudioEngine === 'browser'
@@ -300,6 +302,7 @@ export function LearningScreen({
 
           <button
             type="button"
+            data-testid="learning-skip-btn"
             onClick={() => {
               stopCurrentAudio();
               trackLearningAction({
@@ -317,6 +320,7 @@ export function LearningScreen({
 
           <button
             type="button"
+            data-testid="learning-exit-btn"
             onClick={() => {
               trackLearningAction({
                 action: 'abandon',
@@ -387,6 +391,7 @@ export function LearningScreen({
             <div className="flex flex-wrap items-center justify-center gap-3 mb-6 sm:mb-8 w-full">
               <button
                 type="button"
+                data-testid="learning-pronounce-btn"
                 onClick={handlePronounceWord}
                 disabled={loadingTarget === 'word'}
                 className="btn-tactile-soft-indigo inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl font-bold text-sm sm:text-base disabled:opacity-50 min-w-[132px] cursor-pointer"
@@ -401,6 +406,7 @@ export function LearningScreen({
 
               <button
                 type="button"
+                data-testid="learning-explain-btn"
                 onClick={playTeacherScript}
                 disabled={loadingTarget === 'script'}
                 className="btn-tactile-soft-amber inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl font-bold text-sm sm:text-base disabled:opacity-50 min-w-[132px] cursor-pointer"
@@ -416,6 +422,7 @@ export function LearningScreen({
               {isPlaying && (
                 <button
                   type="button"
+                  data-testid="learning-stop-btn"
                   onClick={stopCurrentAudio}
                   className="inline-flex items-center justify-center gap-1.5 px-4 py-3 bg-red-50 text-[#BA1A1A] border border-red-200 rounded-2xl font-bold text-sm hover:bg-red-100 transition-colors cursor-pointer"
                   aria-label={t('learning.stop')}
@@ -434,6 +441,7 @@ export function LearningScreen({
                 </h3>
                 <button
                   type="button"
+                  data-testid="learning-example-btn"
                   onClick={handlePlayExample}
                   disabled={loadingTarget === 'example'}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#D5CEFF] text-[#3525CD] hover:bg-[#F2EFFF] rounded-full text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
@@ -460,6 +468,7 @@ export function LearningScreen({
       <div className="flex items-center justify-between gap-3 pt-1">
         <button
           type="button"
+          data-testid="learning-prev-btn"
           onClick={handlePrev}
           disabled={currentIndex === 0}
           className="btn-tactile-outline flex-1 sm:flex-none px-5 sm:px-7 py-3.5 rounded-2xl font-bold text-sm sm:text-base disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 cursor-pointer"
@@ -471,6 +480,7 @@ export function LearningScreen({
 
         <button
           type="button"
+          data-testid="learning-next-btn"
           onClick={handleNext}
           className="btn-tactile-primary flex-1 sm:flex-none px-6 sm:px-10 py-3.5 rounded-2xl text-base sm:text-lg font-bold flex items-center justify-center gap-2 cursor-pointer"
         >

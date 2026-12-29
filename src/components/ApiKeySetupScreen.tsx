@@ -321,6 +321,7 @@ export function ApiKeySetupScreen({
             {onCancel && (
               <button
                 type="button"
+                data-testid="settings-back-btn"
                 onClick={onCancel}
                 className="w-9 h-9 rounded-full bg-[#F5F2FF] text-[#3525CD] hover:bg-[#E7E1FF] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                 aria-label={t('settings.cancel')}
@@ -337,6 +338,7 @@ export function ApiKeySetupScreen({
             {onOpenInfoGuide && (
               <button
                 type="button"
+                data-testid="settings-help-btn"
                 onClick={() => onOpenInfoGuide('key')}
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold text-[#3525CD] bg-[#F5F2FF] hover:bg-[#EAE4FF] transition-colors cursor-pointer"
               >
@@ -347,6 +349,7 @@ export function ApiKeySetupScreen({
             {onCancel && (
               <button
                 type="button"
+                data-testid="settings-close-btn"
                 onClick={onCancel}
                 className="p-2 text-[#464555] hover:text-[#1B1B24] hover:bg-[#F5F2FF] rounded-full transition-colors cursor-pointer"
                 aria-label={t('settings.cancel')}
@@ -435,6 +438,7 @@ export function ApiKeySetupScreen({
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
             <div className="relative flex-1 min-w-0">
               <input
+                data-testid="settings-api-key-input"
                 type={showApiKey ? 'text' : 'password'}
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
@@ -444,6 +448,7 @@ export function ApiKeySetupScreen({
               />
               <button
                 type="button"
+                data-testid="settings-toggle-key-visibility"
                 onClick={() => setShowApiKey((v) => !v)}
                 className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-xl text-[#464555] hover:bg-[#F0ECF9] flex items-center justify-center transition-colors cursor-pointer"
                 aria-label={showApiKey ? t('settings.hide_key') : t('settings.show_key')}
@@ -455,6 +460,7 @@ export function ApiKeySetupScreen({
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
+                data-testid="settings-reverify-btn"
                 onClick={handleManualVerify}
                 disabled={!apiKey.trim() || keyStatus === 'verifying'}
                 className="btn-tactile-outline flex-1 sm:flex-none px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer"
@@ -467,6 +473,7 @@ export function ApiKeySetupScreen({
               {onClearApiKey && initialConfig?.geminiApiKey && (
                 <button
                   type="button"
+                  data-testid="settings-clear-key-btn"
                   onClick={onClearApiKey}
                   className="p-2.5 rounded-xl text-[#BA1A1A] hover:bg-red-50 border border-red-200 transition-colors cursor-pointer"
                   title={t('settings.clear_local_key')}
@@ -500,6 +507,7 @@ export function ApiKeySetupScreen({
             >
               <button
                 type="button"
+                data-testid="settings-engine-ai"
                 onClick={() => setAudioEngine('ai')}
                 className={`px-3 py-1 rounded-full flex items-center gap-1 transition-all cursor-pointer ${
                   audioEngine === 'ai' ? 'bg-[#3525CD] text-white shadow-xs' : 'text-[#464555] hover:text-[#1B1B24]'
@@ -511,6 +519,7 @@ export function ApiKeySetupScreen({
               </button>
               <button
                 type="button"
+                data-testid="settings-engine-browser"
                 onClick={() => setAudioEngine('browser')}
                 className={`px-3 py-1 rounded-full flex items-center gap-1 transition-all cursor-pointer ${
                   audioEngine === 'browser' ? 'bg-[#006E4C] text-white shadow-xs' : 'text-[#464555] hover:text-[#1B1B24]'
@@ -588,6 +597,7 @@ export function ApiKeySetupScreen({
             <Volume2 className="w-4 h-4 text-[#3525CD] shrink-0" />
             <input
               type="range"
+              data-testid="settings-volume-slider"
               min="0"
               max="100"
               value={volume}
@@ -600,6 +610,7 @@ export function ApiKeySetupScreen({
             </span>
             <button
               type="button"
+              data-testid="settings-volume-test-btn"
               onClick={() => playVoicePreview(teacherVoice)}
               className="btn-tactile-outline px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 cursor-pointer"
             >
@@ -630,6 +641,7 @@ export function ApiKeySetupScreen({
               <label className="flex items-center gap-2.5 cursor-pointer min-w-0 flex-1">
                 <input
                   type="checkbox"
+                  data-testid="settings-drive-checkbox"
                   checked={googleDriveSyncEnabled}
                   onChange={(e) => handleToggleDrive(e.target.checked)}
                   className="w-4 h-4 rounded accent-[#006E4C] cursor-pointer shrink-0"
@@ -663,6 +675,7 @@ export function ApiKeySetupScreen({
                 <label className="flex items-center gap-2.5 cursor-pointer min-w-0 flex-1">
                   <input
                     type="checkbox"
+                    data-testid="settings-calendar-checkbox"
                     checked={googleCalendarSyncEnabled}
                     onChange={(e) => handleToggleCalendar(e.target.checked)}
                     className="w-4 h-4 rounded accent-[#3525CD] cursor-pointer shrink-0"
@@ -691,6 +704,7 @@ export function ApiKeySetupScreen({
                 <div className="flex gap-1.5 pt-0.5">
                   <input
                     type="text"
+                    data-testid="settings-calendar-name-input"
                     value={calendarName}
                     onChange={(e) => {
                       const nextVal = e.target.value;
@@ -704,6 +718,7 @@ export function ApiKeySetupScreen({
                   />
                   <button
                     type="button"
+                    data-testid="settings-calendar-reset-btn"
                     onClick={handleResetCalendarName}
                     className="px-2 py-1.5 text-[11px] font-bold text-[#3525CD] bg-white border border-[#D5CEFF] hover:bg-[#F2EFFF] rounded-lg shrink-0 cursor-pointer"
                   >
@@ -718,6 +733,7 @@ export function ApiKeySetupScreen({
           <div className="border-t border-[#ECE8F8] pt-3 flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
+              data-testid="settings-advanced-toggle"
               onClick={() => setShowAdvanced((v) => !v)}
               aria-expanded={showAdvanced}
               className="flex items-center gap-2 text-xs sm:text-sm font-bold text-[#464555] hover:text-[#3525CD] transition-colors cursor-pointer"
@@ -816,6 +832,7 @@ export function ApiKeySetupScreen({
           {onCancel && (
             <button
               type="button"
+              data-testid="settings-cancel-btn"
               onClick={onCancel}
               disabled={isSaving}
               className="btn-tactile-outline flex-1 sm:flex-none px-6 py-2.5 rounded-xl font-bold text-sm sm:text-base disabled:opacity-50 cursor-pointer"
@@ -825,6 +842,7 @@ export function ApiKeySetupScreen({
           )}
           <button
             type="submit"
+            data-testid="settings-save-btn"
             form="settings-form"
             disabled={!apiKey.trim() || isSaving || keyStatus === 'verifying'}
             className="btn-tactile-primary flex-1 sm:flex-none px-8 py-2.5 rounded-xl font-bold text-sm sm:text-base disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"

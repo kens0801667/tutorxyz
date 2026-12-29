@@ -1057,6 +1057,7 @@ export default function App() {
 
             <button
               type="button"
+              data-testid="header-settings-btn"
               onClick={() => setShowApiKeySetup(true)}
               className="flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 text-xs sm:text-sm font-semibold text-[#464555] hover:text-[#3525CD] hover:bg-[#F5F2FF] rounded-full transition-colors whitespace-nowrap cursor-pointer"
               title={t('app.nav.settings')}

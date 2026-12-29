@@ -21,6 +21,7 @@ import {
   resolveEffectiveCalendarName,
 } from "../src/i18n/defaults";
 import { formatLetterGuide } from "../src/components/LearningScreen";
+import { normalizeAppConfig } from "../src/services/configStorage";
 import { getDefaultVoiceForStyle, TEACHER_VOICES } from "../src/types";
 import {
   beginApiActivity,
@@ -561,4 +562,38 @@ for (const sample of ["backpack", "library", "schedule", "classroom", "notebook"
   );
 }
 
-console.log("ALL MODEL SELECTION, SPELLING GUARDRAIL, VOICE, 7-LANG TTS, DEFAULTS & API LED TESTS PASSED!");
+// Test 14: normalizeAppConfig enforces safe defaults, clamps volume, maps legacy voices, and respects calendar lock
+const normDefault = normalizeAppConfig({});
+assert.equal(normDefault.apiKeyStorageMode, "local");
+assert.equal(normDefault.teacherVoice, "Kore");
+assert.equal(normDefault.audioEngine, "ai");
+assert.equal(normDefault.volume, 100);
+assert.equal(normDefault.calendarNameLocked, false);
+assert.equal(normDefault.calendarName, "");
+
+const normCustom = normalizeAppConfig({
+  geminiApiKey: "  AIzaTestKey  ",
+  apiKeyStorageMode: "session",
+  teacherStyle: "strict",
+  teacherVoice: "Aoede",
+  audioEngine: "browser",
+  volume: 150,
+  calendarName: "My Custom Study Log",
+  googleDriveSyncEnabled: true,
+  googleCalendarSyncEnabled: true,
+});
+assert.equal(normCustom.geminiApiKey, "AIzaTestKey");
+assert.equal(normCustom.apiKeyStorageMode, "session");
+assert.equal(normCustom.teacherVoice, "Aoede");
+assert.equal(normCustom.audioEngine, "browser");
+assert.equal(normCustom.volume, 100);
+assert.equal(normCustom.calendarNameLocked, true);
+assert.equal(normCustom.calendarName, "My Custom Study Log");
+assert.equal(normCustom.googleDriveSyncEnabled, true);
+assert.equal(normCustom.googleCalendarSyncEnabled, true);
+
+const normBuiltInCal = normalizeAppConfig({ calendarName: "tutorxyz學習紀錄" });
+assert.equal(normBuiltInCal.calendarNameLocked, false);
+assert.equal(normBuiltInCal.calendarName, "");
+
+console.log("ALL MODEL SELECTION, SPELLING GUARDRAIL, VOICE, 7-LANG TTS, DEFAULTS, CONFIG & API LED TESTS PASSED!");

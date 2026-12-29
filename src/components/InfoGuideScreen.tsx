@@ -94,6 +94,7 @@ export function InfoGuideScreen({ initialSection, returnTo = 'login', onBack }: 
             <nav className="hidden md:flex items-center gap-1.5" aria-label={t('info_page.title')}>
               <button
                 type="button"
+                data-testid="info-nav-google"
                 onClick={() => scrollToSection('google')}
                 className={`px-3 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${
                   initialSection === 'google'
@@ -105,6 +106,7 @@ export function InfoGuideScreen({ initialSection, returnTo = 'login', onBack }: 
               </button>
               <button
                 type="button"
+                data-testid="info-nav-key"
                 onClick={() => scrollToSection('key')}
                 className={`px-3 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${
                   initialSection === 'key'
@@ -116,6 +118,7 @@ export function InfoGuideScreen({ initialSection, returnTo = 'login', onBack }: 
               </button>
               <button
                 type="button"
+                data-testid="info-nav-usage"
                 onClick={() => scrollToSection('usage')}
                 className={`px-3 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${
                   initialSection === 'usage'
@@ -130,6 +133,7 @@ export function InfoGuideScreen({ initialSection, returnTo = 'login', onBack }: 
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-[#F5F2FF] rounded-full border border-[#D5CEFF] text-[#1B1B24] text-xs font-semibold shrink-0">
               <Globe className="w-3.5 h-3.5 text-[#3525CD] shrink-0" />
               <select
+                data-testid="info-guide-lang-select"
                 aria-label={t('login.language_label')}
                 value={activeLanguage}
                 onChange={(e) => {
@@ -294,6 +298,7 @@ export function InfoGuideScreen({ initialSection, returnTo = 'login', onBack }: 
         <div className="flex justify-center pt-2 pb-4">
           <button
             type="button"
+            data-testid="info-guide-bottom-back-btn"
             onClick={onBack}
             className="btn-tactile-primary inline-flex items-center gap-2 px-7 py-3 rounded-2xl text-sm sm:text-base font-bold cursor-pointer"
           >

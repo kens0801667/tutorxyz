@@ -258,6 +258,7 @@ export function WrittenScreen({
           <div className="flex flex-col gap-3">
             <button
               type="button"
+              data-testid="written-retry-btn"
               onClick={() => setRetryCount((c) => c + 1)}
               className="btn-tactile-primary w-full py-3 rounded-2xl font-bold flex items-center justify-center gap-2 cursor-pointer"
             >
@@ -266,6 +267,7 @@ export function WrittenScreen({
             </button>
             <button
               type="button"
+              data-testid="written-cancel-btn"
               onClick={onRestart}
               className="btn-tactile-outline w-full py-3 rounded-2xl font-bold cursor-pointer"
             >
@@ -314,6 +316,7 @@ export function WrittenScreen({
 
         <button
           type="button"
+          data-testid="written-exit-btn"
           onClick={() => {
             trackEvent('written_abandoned', {
               question_number: currentIndex + 1,
@@ -335,6 +338,7 @@ export function WrittenScreen({
             <span className="text-xs font-bold uppercase tracking-wider text-[#3525CD]">{t('written.title')}</span>
             <button
               type="button"
+              data-testid="written-read-aloud-btn"
               onClick={() => void speakQuestion(question.question)}
               disabled={isLoadingAudio}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F5F2FF] hover:bg-[#EAE4FF] text-[#3525CD] border border-[#DFD8FF] text-xs font-bold transition-colors disabled:opacity-60 cursor-pointer"
@@ -392,6 +396,7 @@ export function WrittenScreen({
               return (
                 <button
                   type="button"
+                  data-testid={`written-option-${index}`}
                   key={`${currentIndex}-${index}`}
                   onClick={() => handleSelect(index)}
                   disabled={selectedAnswer !== null}
@@ -421,6 +426,7 @@ export function WrittenScreen({
           <div className="flex flex-col items-center gap-4 w-full">
             <input
               type="text"
+              data-testid="written-fill-input"
               value={textAnswer}
               onChange={(e) => setTextAnswer(e.target.value)}
               disabled={isTextAnswerSubmitted}
@@ -446,6 +452,7 @@ export function WrittenScreen({
             {!isTextAnswerSubmitted ? (
               <button
                 type="button"
+                data-testid="written-fill-submit-btn"
                 onClick={handleSubmitTextAnswer}
                 disabled={!textAnswer.trim()}
                 className="btn-tactile-primary w-full sm:w-auto sm:min-w-[220px] px-8 py-4 text-base sm:text-lg font-bold rounded-2xl disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
@@ -494,6 +501,7 @@ export function WrittenScreen({
               >
                 <button
                   type="button"
+                  data-testid="written-next-btn"
                   onClick={handleNext}
                   className="btn-tactile-primary w-full sm:w-auto px-8 py-4 text-base sm:text-lg font-bold rounded-2xl flex items-center justify-center gap-2 cursor-pointer"
                 >

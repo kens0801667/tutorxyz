@@ -10,7 +10,28 @@ permissions:
   pull-requests: write
 
 jobs:
+  pre-release-regression:
+    name: 發佈前回歸檢查 (Lint + Unit + Build + Full E2E)
+    runs-on: ubuntu-latest
+    steps:
+      - name: 取得最新程式碼
+        uses: actions/checkout@v4
+
+      - name: 設定 Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: 安裝依賴套件
+        run: npm ci
+
+      - name: 執行完整回歸測試 (npm run test:regression)
+        run: npm run test:regression
+
   release-please:
+    name: Release Please
+    needs: pre-release-regression
     runs-on: ubuntu-latest
     steps:
       - uses: googleapis/release-please-action@v4
