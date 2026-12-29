@@ -46,6 +46,7 @@ import {
   trackConfigSaved,
   trackLessonStart,
   trackSessionReport,
+  trackCalendarSyncRetry,
   setAnalyticsUserProperties,
 } from './services/analytics';
 
@@ -211,14 +212,19 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!isEnteredApp) {
+    if (infoGuideState) {
+      trackScreenView('info_guide', {
+        guide_section: infoGuideState.section,
+        return_to: infoGuideState.returnTo,
+      });
+    } else if (!isEnteredApp) {
       trackScreenView('onboarding');
     } else if (showApiKeySetup) {
       trackScreenView('api_key_setup');
     } else {
       trackScreenView(mode);
     }
-  }, [isEnteredApp, showApiKeySetup, mode]);
+  }, [infoGuideState, isEnteredApp, showApiKeySetup, mode]);
 
   const hasScope = (scopesStr: string, requiredScope: string) => {
     if (!scopesStr) return false;
@@ -235,7 +241,8 @@ export default function App() {
   const syncReportToCalendar = async (
     payload: PendingCalendarPayload,
     tokenOverride?: string,
-    scopesOverride?: string
+    scopesOverride?: string,
+    isRetry = false
   ) => {
     const token = tokenOverride || accessToken;
     const scopes = scopesOverride ?? grantedScopes;
@@ -256,9 +263,17 @@ export default function App() {
       level: payload.level,
     };
 
+    const emitSyncResult = (status: 'success' | 'failed' | 'skipped') => {
+      if (isRetry) {
+        trackCalendarSyncRetry(status);
+      } else {
+        trackSessionReport({ ...reportBase, calendarSyncStatus: status });
+      }
+    };
+
     if (!token) {
       setCalendarSyncStatus(appConfig.googleCalendarSyncEnabled ? 'needs_reauth' : 'not_connected');
-      trackSessionReport({ ...reportBase, calendarSyncStatus: 'skipped' });
+      emitSyncResult('skipped');
       return;
     }
 
@@ -267,7 +282,7 @@ export default function App() {
       !hasScope(scopes, 'https://www.googleapis.com/auth/calendar.events')
     ) {
       setCalendarSyncStatus('forbidden');
-      trackSessionReport({ ...reportBase, calendarSyncStatus: 'skipped' });
+      emitSyncResult('skipped');
       return;
     }
 
@@ -298,10 +313,10 @@ export default function App() {
           saveConfigToDrive(token, lockedConfig).catch(() => {});
         }
       }
-      trackSessionReport({ ...reportBase, calendarSyncStatus: 'success' });
+      emitSyncResult('success');
     } catch (error: any) {
       console.error('Error saving to calendar:', error);
-      trackSessionReport({ ...reportBase, calendarSyncStatus: 'failed' });
+      emitSyncResult('failed');
       if (error.message === 'UNAUTHORIZED') {
         // Keep the user on ReportScreen and keep local app usable!
         setAccessToken(null);
@@ -394,7 +409,7 @@ export default function App() {
     } else if (pending?.type === 'sync_report' && pendingCalendarPayloadRef.current) {
       const updated = saveLocalConfig({ ...appConfig, googleCalendarSyncEnabled: true });
       setAppConfig(updated);
-      void syncReportToCalendar(pendingCalendarPayloadRef.current, response.access_token, mergedScopes);
+      void syncReportToCalendar(pendingCalendarPayloadRef.current, response.access_token, mergedScopes, true);
     }
   };
 
@@ -838,7 +853,7 @@ export default function App() {
     if (requireReauth) {
       triggerGoogleAuth('calendar', { type: 'sync_report' });
     } else {
-      void syncReportToCalendar(payload);
+      void syncReportToCalendar(payload, undefined, undefined, true);
     }
   };
 

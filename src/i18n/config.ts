@@ -20,6 +20,13 @@ const resources = {
   de: { translation: de },
 };
 
+export function resolveEffectiveUiLanguage(lng?: string): string {
+  if (!lng || lng.toLowerCase().startsWith('en')) {
+    return 'zh-Hant';
+  }
+  return lng;
+}
+
 function syncDocumentMetadata(lng: string) {
   if (typeof document === 'undefined') return;
   const resolved = lng || 'zh-Hant';

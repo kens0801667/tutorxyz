@@ -20,10 +20,11 @@ export function logApiError(
 ) {
   console.error(`[${service}::${method}] Error:`, error, context);
 
+  const rawErrorMessage = error instanceof Error ? error.message : String(error?.message || error);
   trackEvent('api_error', {
     service,
     method,
-    error_message: error instanceof Error ? error.message : String(error?.message || error),
+    error_message: rawErrorMessage.slice(0, 100),
     status_code: error?.status,
   });
 

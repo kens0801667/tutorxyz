@@ -44,8 +44,38 @@ let isInitialized = false;
 let currentScreen: string | null = null;
 let screenEnterTime: number = Date.now();
 
+const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '0.0.0.0', '[::1]']);
+
 function getMeasurementId(): string | undefined {
   return (import.meta as any).env?.VITE_GA_MEASUREMENT_ID;
+}
+
+/**
+ * Prevents local development servers and automated browser/CI E2E runs
+ * from polluting production GA4 metrics.
+ */
+export function shouldDisableAnalytics(): boolean {
+  const env = (import.meta as any).env;
+  if (env?.DEV && env?.VITE_GA_ALLOW_DEV !== 'true') {
+    return true;
+  }
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname.toLowerCase();
+    if (LOCAL_HOSTNAMES.has(host) || host.endsWith('.local')) {
+      return true;
+    }
+    try {
+      if (new URLSearchParams(window.location.search).get('disable_ga') === '1') {
+        return true;
+      }
+    } catch {
+      // ignore URL parsing issues
+    }
+  }
+  if (typeof navigator !== 'undefined' && navigator.webdriver === true) {
+    return true;
+  }
+  return false;
 }
 
 function detectDeviceType(): 'mobile' | 'tablet' | 'desktop' {
@@ -151,13 +181,30 @@ export function collectVisitorBackground(uiLanguage = 'zh-Hant'): VisitorBackgro
   };
 }
 
+const LONG_URL_KEYS = new Set(['page_location', 'page_referrer', 'referrer']);
+
 function sanitizeParams(params?: Record<string, any>): Record<string, any> {
   if (!params) return {};
-  const sanitized = { ...params };
-  delete sanitized.apiKey;
-  delete sanitized.geminiApiKey;
-  delete sanitized.accessToken;
-  delete sanitized.token;
+  const sanitized: Record<string, any> = {};
+  for (const [key, value] of Object.entries(params)) {
+    if (
+      key === 'apiKey' ||
+      key === 'geminiApiKey' ||
+      key === 'accessToken' ||
+      key === 'token' ||
+      value === undefined
+    ) {
+      continue;
+    }
+    if (typeof value === 'string') {
+      // Redact accidental Google API keys and respect GA4 parameter length limits
+      const cleaned = value.replace(/AIza[0-9A-Za-z\-_]{20,}/g, '[REDACTED_KEY]');
+      const maxLen = LONG_URL_KEYS.has(key) ? 1000 : key === 'page_title' ? 300 : 100;
+      sanitized[key] = cleaned.length > maxLen ? cleaned.slice(0, maxLen) : cleaned;
+    } else {
+      sanitized[key] = value;
+    }
+  }
   return sanitized;
 }
 
@@ -177,7 +224,7 @@ export function initAnalytics(uiLanguage = 'zh-Hant'): void {
   Sentry.setTag('os_platform', background.osPlatform);
   Sentry.setTag('ui_language', background.uiLanguage);
 
-  if (measurementId) {
+  if (measurementId && !shouldDisableAnalytics()) {
     window.dataLayer = window.dataLayer || [];
     window.gtag = function gtag() {
       window.dataLayer.push(arguments);
@@ -189,21 +236,21 @@ export function initAnalytics(uiLanguage = 'zh-Hant'): void {
     document.head.appendChild(script);
 
     window.gtag('js', new Date());
+    // Avoid high-cardinality IDs (e.g., visitor_id UUID) and GA4 built-in dimensions
+    // (device_type, os_platform, browser_language) in user_properties to prevent (other) rows.
     window.gtag('set', 'user_properties', {
-      visitor_id: background.visitorId,
       visit_count: background.visitCount,
       is_returning_visitor: background.isReturningVisitor,
-      browser_language: background.browserLanguage,
       ui_language: background.uiLanguage,
       timezone: background.timezone,
-      device_type: background.deviceType,
-      os_platform: background.osPlatform,
       speech_recognition_supported: background.speechRecognitionSupported,
       speech_synthesis_supported: background.speechSynthesisSupported,
       audio_worklet_supported: background.audioWorkletSupported,
+      app_version: background.appVersion,
     });
+    // Disable automatic page_view so SPA virtual page_views in trackScreenView don't double-count "/"
     window.gtag('config', measurementId, {
-      send_page_view: true,
+      send_page_view: false,
       app_version: background.appVersion,
     });
   }
@@ -258,11 +305,15 @@ export function trackEvent(eventName: string, params?: Record<string, any>): voi
 }
 
 /**
- * Tracks virtual SPA screen views and calculates duration spent on the previous screen.
+ * Tracks virtual SPA screen views via standard GA4 Web `page_view`
+ * (avoiding double-counting Views alongside `screen_view`)
+ * and calculates duration spent on the previous screen.
  */
 export function trackScreenView(screenName: string, additionalParams?: Record<string, any>): void {
+  if (currentScreen === screenName) return;
+
   const now = Date.now();
-  if (currentScreen && currentScreen !== screenName) {
+  if (currentScreen) {
     const durationSec = Math.round((now - screenEnterTime) / 1000);
     trackEvent('screen_timing', {
       previous_screen: currentScreen,
@@ -274,10 +325,21 @@ export function trackScreenView(screenName: string, additionalParams?: Record<st
   currentScreen = screenName;
   screenEnterTime = now;
 
-  trackEvent('screen_view', {
+  const extra = sanitizeParams(additionalParams);
+  const virtualPath = `/${screenName}`;
+  const virtualLocation =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}${virtualPath}${window.location.search}`
+      : virtualPath;
+
+  // Emit a single GA4 Web page_view per SPA screen so built-in "Pages and screens"
+  // breaks down each route cleanly without double-counting total Views.
+  trackEvent('page_view', {
+    page_title: `tutorxyz - ${screenName}`,
+    page_location: virtualLocation,
+    page_path: virtualPath,
     screen_name: screenName,
-    app_name: 'tutorxyz',
-    ...sanitizeParams(additionalParams),
+    ...extra,
   });
 }
 
@@ -413,6 +475,12 @@ export function trackSessionReport(params: {
     calendar_sync_status: params.calendarSyncStatus,
     topic: params.topic,
     level: params.level,
+  });
+}
+
+export function trackCalendarSyncRetry(status: 'success' | 'failed' | 'skipped'): void {
+  trackEvent('calendar_sync_retry', {
+    calendar_sync_status: status,
   });
 }
 

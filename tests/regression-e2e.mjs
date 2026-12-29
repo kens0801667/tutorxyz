@@ -619,6 +619,15 @@ async function main() {
     await cdp.send('Runtime.enable');
     await cdp.send('Network.enable');
 
+    // Prevent automated E2E runs (local, CI, or --url=prod) from polluting production GA4 metrics
+    await cdp.send('Network.setBlockedURLs', {
+      urls: [
+        '*googletagmanager.com*',
+        '*google-analytics.com*',
+        '*analytics.google.com*',
+      ],
+    });
+
     // Inject deterministic harness on every navigation/reload
     await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
       source: E2E_HARNESS_PRELOAD_SCRIPT,
