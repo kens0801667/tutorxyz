@@ -59,6 +59,12 @@
             background: var(--primary-soft);
             border-color: #c7d2fe;
         }
+        .nav-actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
         .nav-secondary {
             color: var(--text-muted);
             text-decoration: none;
@@ -67,6 +73,39 @@
         }
         .nav-secondary:hover {
             color: var(--primary);
+        }
+        .lang-switch {
+            display: inline-flex;
+            align-items: center;
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 9999px;
+            padding: 3px;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+        }
+        .lang-btn {
+            appearance: none;
+            border: none;
+            background: transparent;
+            color: var(--text-muted);
+            font-family: inherit;
+            font-size: 0.85rem;
+            font-weight: 600;
+            padding: 5px 12px;
+            border-radius: 9999px;
+            cursor: pointer;
+            transition: background-color 0.15s, color 0.15s;
+        }
+        .lang-btn:hover {
+            color: var(--primary);
+        }
+        .lang-btn.active {
+            background: var(--primary);
+            color: #ffffff;
+        }
+        .lang-btn:focus-visible {
+            outline: 2px solid var(--primary);
+            outline-offset: 2px;
         }
         .container {
             width: 100%;
@@ -112,8 +151,17 @@
         li {
             margin-bottom: 0.5rem;
         }
+        .lang-note {
+            margin-top: 2rem;
+            padding: 12px 16px;
+            background: #f8fafc;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            font-size: 0.875rem;
+            color: var(--text-muted);
+        }
         .footer {
-            margin-top: 2.5rem;
+            margin-top: 1.75rem;
             padding-top: 20px;
             border-top: 1px solid var(--border);
             font-size: 0.9rem;
@@ -138,12 +186,18 @@
     </style>
 </head>
 <body>
-    <nav class="top-nav" aria-label="頁面導覽">
-        <a href="/" class="back-link">← 返回 tutorxyz 首頁</a>
-        <a href="/privacy.html" class="nav-secondary">檢視隱私權政策</a>
+    <nav class="top-nav" id="top-nav" aria-label="頁面導覽">
+        <a href="/" class="back-link" id="back-link">← 返回 tutorxyz 首頁</a>
+        <div class="nav-actions">
+            <a href="/privacy.html" class="nav-secondary" id="nav-secondary">檢視隱私權政策</a>
+            <div class="lang-switch" role="group" aria-label="語言切換 / Language">
+                <button type="button" class="lang-btn active" data-lang="zh-Hant" aria-pressed="true">繁中</button>
+                <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">English</button>
+            </div>
+        </div>
     </nav>
 
-    <main class="container">
+    <main class="container" id="legal-content">
         <h1>服務條款</h1>
         <p>歡迎使用 tutorxyz（以下簡稱「本服務」）。當您開始使用本服務時，即表示您已閱讀、瞭解並同意接受本服務條款之所有內容。如果您不同意本條款，請立即停止使用本服務。</p>
 
@@ -158,8 +212,8 @@
             <li>對其在服務中所進行的一切行為及發表之內容自行負責。</li>
         </ul>
 
-        <h2>3. Google 帳號使用</h2>
-        <p>本服務目前採用 Google 帳號作為登入方式。使用者同意授權本服務存取其基本帳號資訊以便提供服務，並應妥善維護其 Google 帳號之安全性。</p>
+        <h2>3. API 金鑰與 Google 帳號使用</h2>
+        <p>本服務採用本機優先架構，您可透過自行提供的 Gemini API Key 直接使用核心學習功能，並應妥善保管個人金鑰與使用額度。Google 帳號授權為選配功能（用於跨裝置設定同步或學習日曆紀錄）；當您選擇授權使用時，即表示您同意本服務於授權範圍內存取相關資料，並應妥善維護其 Google 帳號之安全性。</p>
 
         <h2>4. 智慧財產權</h2>
         <p>本服務所有內容（包括但不限於商標、程式碼、設計等）之著作權及智慧財產權均屬 tutorxyz 或其授權人所有。未經書面許可，使用者不得進行重製、散布或修改。</p>
@@ -178,13 +232,156 @@
         <h2>7. 修訂與管轄法院</h2>
         <p>本條款之修訂將公佈於本頁面，變更後如您繼續使用本服務，即視為您已接受修訂。本條款之解釋與適用，以及與本服務有關之爭議，均應依照中華民國法律處理，並以台灣台北地方法院為第一審管轄法院。</p>
 
+        <p class="lang-note">語言版本說明：本服務條款提供繁體中文與英文版本。如不同語言版本之間有任何歧異，概以繁體中文版本為準。</p>
+
         <div class="footer">
-            <span>最後更新日期：2026年12月27日</span>
+            <span>最後更新日期：2026年12月29日</span>
             <div class="footer-links">
                 <a href="/">返回首頁</a>
                 <a href="/privacy.html">隱私權政策</a>
             </div>
         </div>
     </main>
+
+    <template id="tpl-en">
+        <h1>Terms of Service</h1>
+        <p>Welcome to tutorxyz (the "Service"). By accessing or using the Service, you acknowledge that you have read, understood, and agreed to be bound by these Terms of Service. If you do not agree to these Terms, please discontinue use of the Service immediately.</p>
+
+        <h2>1. Description of Service</h2>
+        <p>tutorxyz provides artificial intelligence (AI)-assisted educational tools. Users can use the platform for vocabulary learning, pronunciation practice, content explanations, and related educational assistance.</p>
+
+        <h2>2. User Obligations and Responsibilities</h2>
+        <p>Users agree to:</p>
+        <ul>
+            <li>Comply with applicable laws of the Republic of China (Taiwan) and international internet regulations.</li>
+            <li>Not use the Service for any unlawful purpose or to distribute malicious software.</li>
+            <li>Take sole responsibility for all actions taken and content submitted while using the Service.</li>
+        </ul>
+
+        <h2>3. API Keys and Google Account Usage</h2>
+        <p>The Service adopts a local-first architecture. You may use core learning features directly with your own Gemini API key, and you are responsible for safeguarding your key and managing its usage quota. Google account authorization is optional (for cross-device settings sync or learning calendar records); if you choose to enable it, you authorize the Service to access the corresponding data within the granted scopes and remain responsible for maintaining the security of your Google account.</p>
+
+        <h2>4. Intellectual Property</h2>
+        <p>All rights, copyrights, and intellectual property in the Service (including but not limited to trademarks, source code, and designs) belong to tutorxyz or its licensors. Users may not reproduce, distribute, or modify any part of the Service without prior written permission.</p>
+
+        <h2>5. Disclaimer</h2>
+        <p>The Service includes content generated by artificial intelligence. Users understand and agree that:</p>
+        <ul>
+            <li>AI-generated responses may contain errors or inaccuracies.</li>
+            <li>The Service is provided for educational reference only and should not be relied upon as the sole basis for professional decisions.</li>
+            <li>tutorxyz shall not be liable for any direct or indirect damages arising from the use of the Service.</li>
+        </ul>
+
+        <h2>6. Termination of Service</h2>
+        <p>We reserve the right to modify, suspend, or discontinue the Service at any time. If a user violates these Terms of Service, we may suspend or restrict their access to the Service.</p>
+
+        <h2>7. Amendments and Governing Law</h2>
+        <p>Any amendments to these Terms will be posted on this page, and your continued use of the Service after such changes constitutes acceptance of the revised Terms. The interpretation, application, and any disputes arising from these Terms shall be governed by the laws of the Republic of China (Taiwan), with the Taiwan Taipei District Court as the court of first instance.</p>
+
+        <p class="lang-note">Language Notice: These Terms of Service are provided in Traditional Chinese and English. In the event of any discrepancy between versions, the Traditional Chinese version shall prevail.</p>
+
+        <div class="footer">
+            <span>Last updated: December 29, 2026</span>
+            <div class="footer-links">
+                <a href="/">Back to Home</a>
+                <a href="/privacy.html">Privacy Policy</a>
+            </div>
+        </div>
+    </template>
+
+    <script>
+        (function () {
+            var STORAGE_KEY = 'tutorxyz_legal_lang';
+            var mainEl = document.getElementById('legal-content');
+            var tplEn = document.getElementById('tpl-en');
+            var topNav = document.getElementById('top-nav');
+            var backLink = document.getElementById('back-link');
+            var navSecondary = document.getElementById('nav-secondary');
+            var buttons = document.querySelectorAll('.lang-btn');
+            var zhHtml = mainEl.innerHTML;
+            var enHtml = tplEn ? tplEn.innerHTML : zhHtml;
+
+            var UI_TEXT = {
+                'zh-Hant': {
+                    htmlLang: 'zh-Hant-TW',
+                    title: '服務條款 - tutorxyz',
+                    navAria: '頁面導覽',
+                    back: '← 返回 tutorxyz 首頁',
+                    secondary: '檢視隱私權政策'
+                },
+                en: {
+                    htmlLang: 'en',
+                    title: 'Terms of Service - tutorxyz',
+                    navAria: 'Page navigation',
+                    back: '← Back to tutorxyz',
+                    secondary: 'View Privacy Policy'
+                }
+            };
+
+            function normalizeLang(value) {
+                if (!value) return null;
+                var lower = String(value).trim().toLowerCase();
+                if (lower === 'en' || lower.indexOf('en-') === 0) return 'en';
+                if (lower === 'zh' || lower.indexOf('zh-') === 0) return 'zh-Hant';
+                return null;
+            }
+
+            function detectInitialLang() {
+                try {
+                    var params = new URLSearchParams(window.location.search);
+                    var fromQuery = normalizeLang(params.get('lang'));
+                    if (fromQuery) return fromQuery;
+                } catch (e) {}
+
+                try {
+                    var fromSession = normalizeLang(sessionStorage.getItem(STORAGE_KEY));
+                    if (fromSession) return fromSession;
+                } catch (e) {}
+
+                try {
+                    var appLang = localStorage.getItem('i18nextLng');
+                    if (appLang) {
+                        return appLang.toLowerCase().indexOf('zh') === 0 ? 'zh-Hant' : 'en';
+                    }
+                } catch (e) {}
+
+                var browserLang = (navigator.language || '').toLowerCase();
+                return browserLang.indexOf('zh') === 0 ? 'zh-Hant' : 'en';
+            }
+
+            function applyLang(lang, persist) {
+                var resolved = lang === 'en' ? 'en' : 'zh-Hant';
+                var meta = UI_TEXT[resolved];
+
+                document.documentElement.lang = meta.htmlLang;
+                document.title = meta.title;
+                if (topNav) topNav.setAttribute('aria-label', meta.navAria);
+                if (backLink) backLink.textContent = meta.back;
+                if (navSecondary) navSecondary.textContent = meta.secondary;
+
+                mainEl.innerHTML = resolved === 'en' ? enHtml : zhHtml;
+
+                buttons.forEach(function (btn) {
+                    var isActive = btn.getAttribute('data-lang') === resolved;
+                    btn.classList.toggle('active', isActive);
+                    btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+                });
+
+                if (persist) {
+                    try {
+                        sessionStorage.setItem(STORAGE_KEY, resolved);
+                    } catch (e) {}
+                }
+            }
+
+            buttons.forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    applyLang(btn.getAttribute('data-lang'), true);
+                });
+            });
+
+            applyLang(detectInitialLang(), false);
+        })();
+    </script>
 </body>
 </html>
