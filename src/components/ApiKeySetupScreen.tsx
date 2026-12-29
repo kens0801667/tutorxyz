@@ -1,13 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Key,
-  ExternalLink,
   Loader2,
   CheckCircle2,
   AlertTriangle,
   Calendar,
   HardDrive,
-  Mic2,
   X,
   Volume2,
   Settings,
@@ -20,11 +18,10 @@ import {
   Play,
   Square,
   ArrowLeft,
-  ShieldCheck,
   RefreshCw,
   LogOut,
-  Cpu,
   Trash2,
+  HelpCircle,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -45,6 +42,7 @@ import {
 import { resolveEffectiveCalendarName } from '../i18n/defaults';
 import { VersionBadge } from './VersionBadge';
 import { ApiErrorBanner } from './ApiErrorBanner';
+import type { InfoGuideSection } from './InfoGuideScreen';
 
 export type { AppConfig };
 
@@ -60,6 +58,7 @@ interface Props {
   onSave: (config: AppConfig) => Promise<void>;
   onCancel?: () => void;
   onClearApiKey?: () => void;
+  onOpenInfoGuide?: (section: InfoGuideSection) => void;
   initialConfig?: Partial<AppConfig>;
   googleState: GoogleConnectionState;
   onRequestGoogleScope: (scope: 'drive' | 'calendar') => void;
@@ -70,6 +69,7 @@ export function ApiKeySetupScreen({
   onSave,
   onCancel,
   onClearApiKey,
+  onOpenInfoGuide,
   initialConfig,
   googleState,
   onRequestGoogleScope,
@@ -82,9 +82,7 @@ export function ApiKeySetupScreen({
     initialConfig?.apiKeyStorageMode || 'local'
   );
 
-  const [teacherStyle] = useState<TeacherStyle>(
-    initialConfig?.teacherStyle || 'enthusiastic'
-  );
+  const [teacherStyle] = useState<TeacherStyle>(initialConfig?.teacherStyle || 'enthusiastic');
   const [teacherVoice, setTeacherVoice] = useState<TeacherVoice>(
     initialConfig?.teacherVoice || getDefaultVoiceForStyle(initialConfig?.teacherStyle || 'enthusiastic')
   );
@@ -119,7 +117,6 @@ export function ApiKeySetupScreen({
     }
   }, [i18n.language, calendarNameLocked, t]);
 
-  const [showUsageDetails, setShowUsageDetails] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   // Real API key verification state
@@ -153,7 +150,6 @@ export function ApiKeySetupScreen({
     }
   }, [volume]);
 
-  // Verify key when typing settles (debounced) or on initial mount if key exists
   useEffect(() => {
     const trimmed = apiKey.trim();
     if (trimmed.length < 20) {
@@ -272,7 +268,6 @@ export function ApiKeySetupScreen({
 
     setIsSaving(true);
     try {
-      // If not yet verified (or was invalid), validate before saving
       if (keyStatus !== 'valid') {
         const res = await validateGeminiApiKey(trimmedKey);
         if (!res.valid) {
@@ -319,265 +314,195 @@ export function ApiKeySetupScreen({
 
   return (
     <div className="min-h-screen bg-[#FCF8FF] text-[#1B1B24] flex flex-col">
-      {/* Top Bar */}
+      {/* Compact Header */}
       <header className="bg-white/95 backdrop-blur-md border-b border-[#E3E0F4] sticky top-0 z-20">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 h-15 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             {onCancel && (
               <button
                 type="button"
                 onClick={onCancel}
-                className="w-10 h-10 rounded-full bg-[#F5F2FF] text-[#3525CD] hover:bg-[#E7E1FF] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                className="w-9 h-9 rounded-full bg-[#F5F2FF] text-[#3525CD] hover:bg-[#E7E1FF] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                 aria-label={t('settings.cancel')}
               >
-                <ArrowLeft className="w-5 h-5" />
+                <ArrowLeft className="w-4 h-4" />
               </button>
             )}
-            <div className="min-w-0">
-              <h1 className="font-display text-lg sm:text-xl font-extrabold text-[#1B1B24] truncate">
-                {t('settings.title')}
-              </h1>
-              <p className="hidden sm:block text-xs text-[#464555] truncate">
-                {googleDriveSyncEnabled
-                  ? t('settings.description_cloud')
-                  : t('settings.description_local')}
-              </p>
-            </div>
+            <h1 className="font-display text-lg sm:text-xl font-extrabold text-[#1B1B24] truncate">
+              {t('settings.title')}
+            </h1>
           </div>
 
-          {onCancel && (
-            <button
-              type="button"
-              onClick={onCancel}
-              className="p-2 text-[#464555] hover:text-[#1B1B24] hover:bg-[#F5F2FF] rounded-full transition-colors cursor-pointer"
-              aria-label={t('settings.cancel')}
-            >
-              <X className="w-5 h-5" />
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {onOpenInfoGuide && (
+              <button
+                type="button"
+                onClick={() => onOpenInfoGuide('key')}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold text-[#3525CD] bg-[#F5F2FF] hover:bg-[#EAE4FF] transition-colors cursor-pointer"
+              >
+                <HelpCircle className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">{t('settings.quota_help_link')}</span>
+              </button>
+            )}
+            {onCancel && (
+              <button
+                type="button"
+                onClick={onCancel}
+                className="p-2 text-[#464555] hover:text-[#1B1B24] hover:bg-[#F5F2FF] rounded-full transition-colors cursor-pointer"
+                aria-label={t('settings.cancel')}
+              >
+                <X className="w-5 h-5" />
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
-      {/* Main Progressive-Disclosure Form */}
+      {/* Streamlined 3-Card Form (Zero Warning Walls, Zero Truncation) */}
       <form
         id="settings-form"
         onSubmit={(e) => {
           e.preventDefault();
           void handleSave();
         }}
-        className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8 pb-28 space-y-5"
+        className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 py-5 sm:py-6 pb-24 space-y-4"
       >
-        {/* TIER 1: Required Gemini API Key + Free Key Guide + Storage Mode */}
-        <section className="card-edtech rounded-3xl p-5 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <span className="px-2.5 py-1 rounded-full bg-[#F2EFFF] text-[#3525CD] text-xs font-bold">
-                {t('settings.tier1_badge')}
-              </span>
-              <h2 className="font-display font-bold text-base sm:text-lg text-[#1B1B24] flex items-center gap-2">
-                <Key className="w-4 h-4 text-[#3525CD]" />
+        {/* CARD 1: Compact Gemini API Key + Segmented Storage Pill */}
+        <section className="card-edtech rounded-3xl p-4 sm:p-5 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Key className="w-4 h-4 text-[#3525CD] shrink-0" />
+              <h2 className="font-display font-bold text-sm sm:text-base text-[#1B1B24]">
                 {t('settings.api_key_title')}
               </h2>
+              {keyStatus === 'verifying' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F2EFFF] text-[#3525CD] text-xs font-bold">
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                  <span>{t('onboarding.verifying_key')}</span>
+                </span>
+              )}
+              {keyStatus === 'valid' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#BEFFDC] text-[#003825] text-xs font-bold">
+                  <CheckCircle2 className="w-3 h-3" />
+                  <span>{t('settings.valid_short')}</span>
+                </span>
+              )}
+              {keyStatus === 'invalid' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-100 text-[#991B1B] text-xs font-bold">
+                  <AlertTriangle className="w-3 h-3" />
+                  <span>{t('settings.invalid_key_badge')}</span>
+                </span>
+              )}
             </div>
 
-            {keyStatus === 'verifying' && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F2EFFF] text-[#3525CD] text-xs font-bold">
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>{t('onboarding.verifying_key')}</span>
-              </span>
-            )}
-            {keyStatus === 'valid' && (
-              <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#BEFFDC] text-[#003825] text-xs font-bold">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>{t('settings.verified_live_badge')}</span>
-              </span>
-            )}
-            {keyStatus === 'invalid' && (
-              <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-red-100 text-[#991B1B] text-xs font-bold">
-                <AlertTriangle className="w-3.5 h-3.5" />
-                <span>{t('settings.invalid_key_badge')}</span>
-              </span>
-            )}
+            {/* Compact Segmented Storage Toggle (keeps real name="apiKeyStorageMode" radios for a11y & E2E) */}
+            <div className="inline-flex bg-[#F0ECF9] p-0.5 rounded-full border border-[#DFDCF0] text-xs font-bold">
+              <label
+                className={`px-3 py-1 rounded-full cursor-pointer transition-all ${
+                  apiKeyStorageMode === 'local'
+                    ? 'bg-[#3525CD] text-white shadow-xs'
+                    : 'text-[#464555] hover:text-[#1B1B24]'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="apiKeyStorageMode"
+                  checked={apiKeyStorageMode === 'local'}
+                  onChange={() => setApiKeyStorageMode('local')}
+                  className="sr-only"
+                />
+                <span>{t('settings.storage_local_short')}</span>
+              </label>
+              <label
+                className={`px-3 py-1 rounded-full cursor-pointer transition-all ${
+                  apiKeyStorageMode === 'session'
+                    ? 'bg-[#3525CD] text-white shadow-xs'
+                    : 'text-[#464555] hover:text-[#1B1B24]'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="apiKeyStorageMode"
+                  checked={apiKeyStorageMode === 'session'}
+                  onChange={() => setApiKeyStorageMode('session')}
+                  className="sr-only"
+                />
+                <span>{t('settings.storage_session_short')}</span>
+              </label>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-            <div className="lg:col-span-7 space-y-3">
-              <div className="relative">
-                <input
-                  type={showApiKey ? 'text' : 'password'}
-                  value={apiKey}
-                  onChange={(e) => setApiKey(e.target.value)}
-                  placeholder={t('settings.api_key_placeholder')}
-                  autoComplete="off"
-                  className="w-full pl-4 pr-20 py-3.5 rounded-2xl border-2 border-[#D8D4EB] bg-[#FCF8FF] focus:bg-white focus:border-[#4F46E5] focus:ring-4 focus:ring-[#4F46E5]/15 transition-all outline-none font-code text-sm sm:text-base text-[#1B1B24]"
-                />
-                <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setShowApiKey((v) => !v)}
-                    className="w-8 h-8 rounded-xl text-[#464555] hover:bg-[#F0ECF9] flex items-center justify-center transition-colors cursor-pointer"
-                    aria-label={showApiKey ? t('settings.hide_key') : t('settings.show_key')}
-                    title={showApiKey ? t('settings.hide_key') : t('settings.show_key')}
-                  >
-                    {showApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleManualVerify}
-                    disabled={!apiKey.trim() || keyStatus === 'verifying'}
-                    className="w-8 h-8 rounded-xl text-[#3525CD] hover:bg-[#F2EFFF] flex items-center justify-center transition-colors disabled:opacity-40 cursor-pointer"
-                    title={t('settings.reverify_key')}
-                    aria-label={t('settings.reverify_key')}
-                  >
-                    <RefreshCw className={`w-4 h-4 ${keyStatus === 'verifying' ? 'animate-spin' : ''}`} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Storage mode choice: Remember locally vs Session only */}
-              <div className="rounded-2xl bg-[#F8F6FF] border border-[#E3E0F4] p-3.5 space-y-2">
-                <p className="text-xs font-bold text-[#1B1B24]">{t('settings.storage_mode.title')}</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <label
-                    className={`flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition-all text-xs ${
-                      apiKeyStorageMode === 'local'
-                        ? 'bg-white border-[#4F46E5] text-[#1B1B24] shadow-xs'
-                        : 'bg-transparent border-[#E3E0F4] text-[#464555]'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="apiKeyStorageMode"
-                      checked={apiKeyStorageMode === 'local'}
-                      onChange={() => setApiKeyStorageMode('local')}
-                      className="mt-0.5 accent-[#3525CD] cursor-pointer"
-                    />
-                    <span>
-                      <strong className="block font-bold">{t('settings.storage_mode.local_title')}</strong>
-                      <span className="text-[11px] opacity-85">{t('settings.storage_mode.local_desc')}</span>
-                    </span>
-                  </label>
-                  <label
-                    className={`flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition-all text-xs ${
-                      apiKeyStorageMode === 'session'
-                        ? 'bg-white border-[#4F46E5] text-[#1B1B24] shadow-xs'
-                        : 'bg-transparent border-[#E3E0F4] text-[#464555]'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="apiKeyStorageMode"
-                      checked={apiKeyStorageMode === 'session'}
-                      onChange={() => setApiKeyStorageMode('session')}
-                      className="mt-0.5 accent-[#3525CD] cursor-pointer"
-                    />
-                    <span>
-                      <strong className="block font-bold">{t('settings.storage_mode.session_title')}</strong>
-                      <span className="text-[11px] opacity-85">{t('settings.storage_mode.session_desc')}</span>
-                    </span>
-                  </label>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
-                <p className="text-[#464555]">
-                  {t('settings.no_key')}
-                  <a
-                    href="https://aistudio.google.com/app/apikey"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[#3525CD] hover:underline font-bold ml-1.5"
-                  >
-                    {t('settings.get_key')}
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                </p>
-
-                {onClearApiKey && initialConfig?.geminiApiKey && (
-                  <button
-                    type="button"
-                    onClick={onClearApiKey}
-                    className="inline-flex items-center gap-1 text-xs font-bold text-[#BA1A1A] hover:underline cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>{t('settings.clear_local_key')}</span>
-                  </button>
-                )}
-              </div>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            <div className="relative flex-1 min-w-0">
+              <input
+                type={showApiKey ? 'text' : 'password'}
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder={t('settings.api_key_placeholder')}
+                autoComplete="off"
+                className="w-full pl-4 pr-11 py-3 rounded-2xl border-2 border-[#D8D4EB] bg-[#FCF8FF] focus:bg-white focus:border-[#4F46E5] focus:ring-4 focus:ring-[#4F46E5]/15 transition-all outline-none font-code text-sm text-[#1B1B24]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowApiKey((v) => !v)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-xl text-[#464555] hover:bg-[#F0ECF9] flex items-center justify-center transition-colors cursor-pointer"
+                aria-label={showApiKey ? t('settings.hide_key') : t('settings.show_key')}
+              >
+                {showApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
 
-            <div className="lg:col-span-5 space-y-2.5">
-              {/* Free key assurance */}
-              <div className="flex items-start gap-2.5 text-[#003825] bg-[#E6FBF0] p-3.5 rounded-2xl border border-[#A7F3D0] text-xs leading-relaxed">
-                <ShieldCheck className="w-4 h-4 text-[#006E4C] shrink-0 mt-0.5" />
-                <div className="space-y-1">
-                  <p className="font-bold">{t('onboarding.free_key_title')}</p>
-                  <p>{t('onboarding.free_key_desc')}</p>
-                </div>
-              </div>
-              <div className="flex items-start gap-2.5 text-[#6E3900] bg-[#FFF4EC] p-3.5 rounded-2xl border border-[#FFD7B8] text-xs leading-relaxed">
-                <AlertTriangle className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
-                <div className="space-y-1">
-                  <p className="font-bold">{t('settings.cost_alert.title')}</p>
-                  <p className="opacity-90">{t('settings.cost_alert.quota_note')}</p>
-                </div>
-              </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleManualVerify}
+                disabled={!apiKey.trim() || keyStatus === 'verifying'}
+                className="btn-tactile-outline flex-1 sm:flex-none px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer"
+                aria-label={t('settings.reverify_key')}
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${keyStatus === 'verifying' ? 'animate-spin' : ''}`} />
+                <span>{t('settings.reverify_short')}</span>
+              </button>
+
+              {onClearApiKey && initialConfig?.geminiApiKey && (
+                <button
+                  type="button"
+                  onClick={onClearApiKey}
+                  className="p-2.5 rounded-xl text-[#BA1A1A] hover:bg-red-50 border border-red-200 transition-colors cursor-pointer"
+                  title={t('settings.clear_local_key')}
+                  aria-label={t('settings.clear_local_key')}
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </div>
 
           {keyError && <ApiErrorBanner error={keyError} compact />}
-
-          {/* Collapsible API Usage Transparency Table */}
-          <div className="border-t border-[#ECE8F8] pt-3">
-            <button
-              type="button"
-              onClick={() => setShowUsageDetails((v) => !v)}
-              aria-expanded={showUsageDetails}
-              className="flex items-center gap-2 text-xs sm:text-sm font-bold text-[#3525CD] hover:text-[#2A1CB3] cursor-pointer"
-            >
-              <Cpu className="w-4 h-4" />
-              <span>{t('onboarding.api_usage_title')}</span>
-              {showUsageDetails ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            </button>
-            {showUsageDetails && (
-              <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
-                {(['vocab', 'ocr', 'tts', 'speaking', 'written'] as const).map((k) => (
-                  <div key={k} className="rounded-xl bg-[#F8F6FF] border border-[#E3E0F4] p-3 space-y-1">
-                    <p className="font-bold text-[#1B1B24]">{t(`onboarding.api_usage.${k}.title`)}</p>
-                    <p className="text-[#464555] leading-relaxed">{t(`onboarding.api_usage.${k}.desc`)}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
         </section>
 
-        {/* TIER 2: Teacher Personality (kept as-is) + Independent Teacher Voice (6 pre-recorded voices) */}
-        <section className="card-edtech rounded-3xl p-5 sm:p-6 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <span className="px-2.5 py-1 rounded-full bg-[#FFEDE3] text-[#6E3900] text-xs font-bold">
-                {t('settings.tier2_badge')}
-              </span>
-              <h2 className="font-display font-bold text-base sm:text-lg text-[#1B1B24] flex items-center gap-2">
-                <Mic2 className="w-4 h-4 text-[#3525CD]" />
-                {t('settings.tier2_title')}
+        {/* CARD 2: Clean 6-Voice Selector (Zero Truncation) + Volume */}
+        <section className="card-edtech rounded-3xl p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <h2 className="font-display font-bold text-sm sm:text-base text-[#1B1B24]">
+                {t('settings.voice_section_title')}
               </h2>
+              <span className="text-xs text-[#646278] font-medium">
+                {t('settings.voice_free_preview_short')}
+              </span>
             </div>
 
-            {/* Compact Voice Engine Toggle */}
             <div
-              className="inline-flex bg-[#F0ECF9] p-1 rounded-full border border-[#DFDCF0] text-xs font-bold"
+              className="inline-flex bg-[#F0ECF9] p-0.5 rounded-full border border-[#DFDCF0] text-xs font-bold"
               role="group"
               aria-label={t('settings.model_config.flashcard_voice_label')}
             >
               <button
                 type="button"
                 onClick={() => setAudioEngine('ai')}
-                className={`px-3 py-1.5 rounded-full flex items-center gap-1.5 transition-all cursor-pointer ${
-                  audioEngine === 'ai'
-                    ? 'bg-[#3525CD] text-white shadow-sm'
-                    : 'text-[#464555] hover:text-[#1B1B24]'
+                className={`px-3 py-1 rounded-full flex items-center gap-1 transition-all cursor-pointer ${
+                  audioEngine === 'ai' ? 'bg-[#3525CD] text-white shadow-xs' : 'text-[#464555] hover:text-[#1B1B24]'
                 }`}
                 title={t('learning.voice_ai_hint')}
               >
@@ -587,10 +512,8 @@ export function ApiKeySetupScreen({
               <button
                 type="button"
                 onClick={() => setAudioEngine('browser')}
-                className={`px-3 py-1.5 rounded-full flex items-center gap-1.5 transition-all cursor-pointer ${
-                  audioEngine === 'browser'
-                    ? 'bg-[#006E4C] text-white shadow-sm'
-                    : 'text-[#464555] hover:text-[#1B1B24]'
+                className={`px-3 py-1 rounded-full flex items-center gap-1 transition-all cursor-pointer ${
+                  audioEngine === 'browser' ? 'bg-[#006E4C] text-white shadow-xs' : 'text-[#464555] hover:text-[#1B1B24]'
                 }`}
                 title={t('learning.voice_fast_hint')}
               >
@@ -600,130 +523,221 @@ export function ApiKeySetupScreen({
             </div>
           </div>
 
-          {/* 6 Independent Gemini Prebuilt Voices with Zero-Quota Real Audio Previews */}
-          <div className="space-y-2.5">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h3 className="text-sm font-bold text-[#1B1B24]">{t('settings.voice_title')}</h3>
-              <span className="text-xs text-[#646278]">
-                {audioEngine === 'browser' ? t('settings.voice_browser_note') : t('settings.voice_preview_note')}
-              </span>
-            </div>
-
-            <div
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"
-              role="radiogroup"
-              aria-label={t('settings.voice_title')}
-            >
-              {TEACHER_VOICES.map((voice) => {
-                const selected = teacherVoice === voice;
-                const isPlayingThis = playingVoice === voice;
-                return (
-                  <div
-                    key={voice}
-                    onClick={() => setTeacherVoice(voice)}
-                    role="radio"
-                    aria-checked={selected}
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setTeacherVoice(voice);
-                      }
-                    }}
-                    className={`p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer flex items-center justify-between gap-3 ${
-                      selected
-                        ? 'border-[#4F46E5] bg-[#F5F2FF] shadow-sm ring-2 ring-[#4F46E5]/15'
-                        : 'border-[#E3E0F4] bg-white hover:border-[#C7C4D8]'
-                    }`}
-                  >
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex items-center gap-2">
-                        <span className={`font-display font-bold text-sm ${selected ? 'text-[#3525CD]' : 'text-[#1B1B24]'}`}>
-                          {voice}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-[#F0ECF9] text-[#464555] text-[10px] font-bold">
-                          {t(`settings.voices.${voice}.tag`)}
-                        </span>
-                      </div>
-                      <p className="text-xs text-[#464555] truncate">{t(`settings.voices.${voice}.desc`)}</p>
+          <div
+            className="grid grid-cols-2 lg:grid-cols-3 gap-2.5"
+            role="radiogroup"
+            aria-label={t('settings.voice_title')}
+          >
+            {TEACHER_VOICES.map((voice) => {
+              const selected = teacherVoice === voice;
+              const isPlayingThis = playingVoice === voice;
+              return (
+                <div
+                  key={voice}
+                  onClick={() => setTeacherVoice(voice)}
+                  role="radio"
+                  aria-checked={selected}
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setTeacherVoice(voice);
+                    }
+                  }}
+                  className={`p-3 rounded-2xl border-2 text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                    selected
+                      ? 'border-[#4F46E5] bg-[#F5F2FF] shadow-xs ring-2 ring-[#4F46E5]/10'
+                      : 'border-[#E3E0F4] bg-white hover:border-[#C7C4D8]'
+                  }`}
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className={`font-display font-bold text-sm ${selected ? 'text-[#3525CD]' : 'text-[#1B1B24]'}`}>
+                      {voice}
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={(e) => playVoicePreview(voice, e)}
-                      className={`inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl border text-xs font-bold transition-colors shrink-0 cursor-pointer ${
-                        isPlayingThis
-                          ? 'bg-[#3525CD] border-[#3525CD] text-white'
-                          : 'bg-white border-[#D5CEFF] text-[#3525CD] hover:bg-[#F2EFFF]'
-                      }`}
-                      aria-label={`${t('settings.preview_voice')} ${voice}`}
-                    >
-                      {isPlayingThis ? (
-                        <Square className="w-3 h-3 fill-current" />
-                      ) : (
-                        <Play className="w-3 h-3 fill-current" />
-                      )}
-                      <span>{isPlayingThis ? t('learning.shortcuts.stop') : t('settings.preview_voice')}</span>
-                    </button>
+                    <p className="text-[11px] sm:text-xs text-[#464555] leading-snug">
+                      {t(`settings.voices.${voice}.desc`)}
+                    </p>
                   </div>
-                );
-              })}
-            </div>
+
+                  <button
+                    type="button"
+                    onClick={(e) => playVoicePreview(voice, e)}
+                    className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition-colors shrink-0 cursor-pointer ${
+                      isPlayingThis
+                        ? 'bg-[#3525CD] border-[#3525CD] text-white'
+                        : 'bg-white border-[#D5CEFF] text-[#3525CD] hover:bg-[#F2EFFF]'
+                    }`}
+                    aria-label={`${t('settings.preview_voice')} ${voice}`}
+                  >
+                    {isPlayingThis ? (
+                      <Square className="w-3 h-3 fill-current" />
+                    ) : (
+                      <Play className="w-3 h-3 fill-current" />
+                    )}
+                    <span className="hidden sm:inline">
+                      {isPlayingThis ? t('learning.shortcuts.stop') : t('settings.preview_voice')}
+                    </span>
+                  </button>
+                </div>
+              );
+            })}
           </div>
 
-          {/* Volume Slider with Real Selected-Voice Test Button */}
-          <div className="bg-[#F5F2FF] rounded-2xl p-4 border border-[#E3E0F4] flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
-            <div className="flex items-center justify-between sm:justify-start gap-2 sm:min-w-[130px]">
-              <span className="text-sm font-bold text-[#1B1B24] flex items-center gap-1.5">
-                <Volume2 className="w-4 h-4 text-[#3525CD]" />
-                {t('settings.model_config.volume_label')}
-              </span>
-              <span className="font-code text-sm font-bold text-[#3525CD] sm:hidden">{volume}%</span>
-            </div>
-
-            <div className="flex-1 flex items-center gap-3">
-              <input
-                type="range"
-                min="0"
-                max="100"
-                value={volume}
-                onChange={(e) => setVolume(parseInt(e.target.value, 10))}
-                aria-label={t('settings.model_config.volume_label')}
-                className="w-full h-2.5 bg-[#DFDCF0] rounded-full appearance-none cursor-pointer accent-[#3525CD]"
-              />
-              <span className="hidden sm:inline-block font-code text-sm font-bold text-[#3525CD] min-w-[44px] text-right">
-                {volume}%
-              </span>
-            </div>
-
+          {/* Slim Volume Bar */}
+          <div className="bg-[#F5F2FF] rounded-2xl px-4 py-3 border border-[#E3E0F4] flex items-center gap-3">
+            <Volume2 className="w-4 h-4 text-[#3525CD] shrink-0" />
+            <input
+              type="range"
+              min="0"
+              max="100"
+              value={volume}
+              onChange={(e) => setVolume(parseInt(e.target.value, 10))}
+              aria-label={t('settings.model_config.volume_label')}
+              className="flex-1 h-2 bg-[#DFDCF0] rounded-full appearance-none cursor-pointer accent-[#3525CD]"
+            />
+            <span className="font-code text-xs sm:text-sm font-bold text-[#3525CD] min-w-[38px] text-right">
+              {volume}%
+            </span>
             <button
               type="button"
               onClick={() => playVoicePreview(teacherVoice)}
-              className="btn-tactile-outline inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold shrink-0 cursor-pointer"
+              className="btn-tactile-outline px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 cursor-pointer"
             >
-              <Volume2 className="w-4 h-4" />
-              <span>{t('settings.test_volume')}</span>
+              {t('settings.test_short')}
             </button>
           </div>
         </section>
 
-        {/* TIER 3: Optional Google Cloud Integration (Independent Checkboxes for Drive & Calendar) */}
-        <section className="card-edtech rounded-3xl p-5 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <span className="px-2.5 py-1 rounded-full bg-[#E6FBF0] text-[#003825] text-xs font-bold">
-                {t('settings.google_optional.badge')}
-              </span>
-              <h2 className="font-display font-bold text-base sm:text-lg text-[#1B1B24]">
-                {t('settings.google_optional.title')}
-              </h2>
+        {/* CARD 3: Slim Google Cloud Toggles + Collapsible Advanced Models */}
+        <section className="card-edtech rounded-3xl p-4 sm:p-5 space-y-3.5">
+          {googleState.authError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 px-3.5 py-2.5 rounded-xl bg-[#FFF4EC] border border-[#FFD7B8] text-[#6E3900] text-xs font-medium"
+            >
+              <AlertTriangle className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
+              <span>{googleState.authError}</span>
             </div>
+          )}
+
+          {/* 2 Slim Independent Google Checkboxes */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div
+              className={`rounded-2xl border px-3.5 py-3 flex items-center justify-between gap-2 transition-colors ${
+                googleDriveSyncEnabled ? 'border-[#006E4C] bg-[#F2FCF7]' : 'border-[#E3E0F4] bg-[#FCF8FF]'
+              }`}
+            >
+              <label className="flex items-center gap-2.5 cursor-pointer min-w-0 flex-1">
+                <input
+                  type="checkbox"
+                  checked={googleDriveSyncEnabled}
+                  onChange={(e) => handleToggleDrive(e.target.checked)}
+                  className="w-4 h-4 rounded accent-[#006E4C] cursor-pointer shrink-0"
+                />
+                <HardDrive className="w-4 h-4 text-[#006E4C] shrink-0" />
+                <span className="font-bold text-xs sm:text-sm text-[#1B1B24] truncate">
+                  {t('settings.cloud_drive_short')}
+                </span>
+              </label>
+
+              {googleState.hasDriveScope ? (
+                <CheckCircle2 className="w-4 h-4 text-[#006E4C] shrink-0" />
+              ) : googleDriveSyncEnabled ? (
+                <button
+                  type="button"
+                  onClick={() => onRequestGoogleScope('drive')}
+                  disabled={googleState.isAuthorizing}
+                  className="px-2.5 py-1 rounded-lg bg-[#006E4C] text-white text-[11px] font-bold shrink-0 cursor-pointer"
+                >
+                  {t('settings.google_optional.connect_drive')}
+                </button>
+              ) : null}
+            </div>
+
+            <div
+              className={`rounded-2xl border px-3.5 py-3 space-y-2.5 transition-colors ${
+                googleCalendarSyncEnabled ? 'border-[#4F46E5] bg-[#F5F2FF]' : 'border-[#E3E0F4] bg-[#FCF8FF]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex items-center gap-2.5 cursor-pointer min-w-0 flex-1">
+                  <input
+                    type="checkbox"
+                    checked={googleCalendarSyncEnabled}
+                    onChange={(e) => handleToggleCalendar(e.target.checked)}
+                    className="w-4 h-4 rounded accent-[#3525CD] cursor-pointer shrink-0"
+                  />
+                  <Calendar className="w-4 h-4 text-[#3525CD] shrink-0" />
+                  <span className="font-bold text-xs sm:text-sm text-[#1B1B24] truncate">
+                    {t('settings.cloud_calendar_short')}
+                  </span>
+                </label>
+
+                {googleState.hasCalendarScope ? (
+                  <CheckCircle2 className="w-4 h-4 text-[#3525CD] shrink-0" />
+                ) : googleCalendarSyncEnabled ? (
+                  <button
+                    type="button"
+                    onClick={() => onRequestGoogleScope('calendar')}
+                    disabled={googleState.isAuthorizing}
+                    className="px-2.5 py-1 rounded-lg bg-[#3525CD] text-white text-[11px] font-bold shrink-0 cursor-pointer"
+                  >
+                    {t('settings.google_optional.connect_calendar')}
+                  </button>
+                ) : null}
+              </div>
+
+              {googleCalendarSyncEnabled && (
+                <div className="flex gap-1.5 pt-0.5">
+                  <input
+                    type="text"
+                    value={calendarName}
+                    onChange={(e) => {
+                      const nextVal = e.target.value;
+                      setCalendarName(nextVal);
+                      setCalendarNameLocked(
+                        Boolean(nextVal.trim()) && nextVal.trim() !== t('settings.calendar_default_name')
+                      );
+                    }}
+                    placeholder={t('settings.calendar_placeholder')}
+                    className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-[#C7C4D8] focus:border-[#4F46E5] outline-none bg-white text-xs text-[#1B1B24]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleResetCalendarName}
+                    className="px-2 py-1.5 text-[11px] font-bold text-[#3525CD] bg-white border border-[#D5CEFF] hover:bg-[#F2EFFF] rounded-lg shrink-0 cursor-pointer"
+                  >
+                    {t('settings.reset_to_default')}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Slim Collapsible Advanced Row */}
+          <div className="border-t border-[#ECE8F8] pt-3 flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setShowAdvanced((v) => !v)}
+              aria-expanded={showAdvanced}
+              className="flex items-center gap-2 text-xs sm:text-sm font-bold text-[#464555] hover:text-[#3525CD] transition-colors cursor-pointer"
+            >
+              <Settings className="w-4 h-4 shrink-0" />
+              <span>
+                {t('settings.advanced_short')}（
+                {geminiModel === AUTO_MODEL ? t('settings.auto_summary_short') : geminiModel}）
+              </span>
+              <span className="text-[#3525CD] inline-flex items-center gap-0.5 ml-1">
+                <span>{showAdvanced ? t('settings.collapse_short') : t('settings.expand_short')}</span>
+                {showAdvanced ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </span>
+            </button>
 
             {googleState.isConnected && (
               <button
                 type="button"
                 onClick={onDisconnectGoogle}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-[#BA1A1A] bg-red-50 hover:bg-red-100 border border-red-200 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs font-bold text-[#BA1A1A] hover:underline cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span>{t('settings.google_optional.disconnect')}</span>
@@ -731,226 +745,41 @@ export function ApiKeySetupScreen({
             )}
           </div>
 
-          <p className="text-xs sm:text-sm text-[#464555] leading-relaxed">
-            {t('settings.google_optional.subtitle')}
-          </p>
-
-          {googleState.authError && (
-            <div
-              role="alert"
-              className="flex items-start gap-2.5 px-4 py-3 rounded-2xl bg-[#FFF4EC] border border-[#FFD7B8] text-[#6E3900] text-xs sm:text-sm font-medium"
-            >
-              <AlertTriangle className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
-              <span>{googleState.authError}</span>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {/* Option A: Google Drive Sync */}
-            <div
-              className={`rounded-2xl border-2 p-4 space-y-3 transition-all ${
-                googleDriveSyncEnabled
-                  ? 'border-[#006E4C] bg-[#F2FCF7]'
-                  : 'border-[#E3E0F4] bg-[#FCF8FF]'
-              }`}
-            >
-              <label className="flex items-start gap-3 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={googleDriveSyncEnabled}
-                  onChange={(e) => handleToggleDrive(e.target.checked)}
-                  className="mt-1 w-4 h-4 rounded accent-[#006E4C] cursor-pointer shrink-0"
-                />
-                <div className="min-w-0 space-y-1 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <HardDrive className="w-4 h-4 text-[#006E4C] shrink-0" />
-                    <span className="font-bold text-sm text-[#1B1B24]">
-                      {t('settings.google_optional.drive_title')}
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#464555] leading-relaxed">
-                    {t('settings.google_optional.drive_desc')}
-                  </p>
-                </div>
-              </label>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pl-7 text-xs">
-                {googleState.hasDriveScope ? (
-                  <span className="inline-flex items-center gap-1 font-bold text-[#006E4C]">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>{t('settings.google_optional.status_authorized')}</span>
-                  </span>
-                ) : (
-                  <span className="text-[#646278] font-medium">
-                    {googleDriveSyncEnabled
-                      ? t('settings.google_optional.status_needs_auth')
-                      : t('settings.google_optional.status_not_connected')}
-                  </span>
-                )}
-
-                {googleDriveSyncEnabled && !googleState.hasDriveScope && (
-                  <button
-                    type="button"
-                    onClick={() => onRequestGoogleScope('drive')}
-                    disabled={googleState.isAuthorizing}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#006E4C] hover:bg-[#00553B] text-white font-bold transition-colors disabled:opacity-60 cursor-pointer"
-                  >
-                    {googleState.isAuthorizing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    <span>{t('settings.google_optional.connect_drive')}</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Option B: Google Calendar Learning Log */}
-            <div
-              className={`rounded-2xl border-2 p-4 space-y-3 transition-all ${
-                googleCalendarSyncEnabled
-                  ? 'border-[#4F46E5] bg-[#F5F2FF]'
-                  : 'border-[#E3E0F4] bg-[#FCF8FF]'
-              }`}
-            >
-              <label className="flex items-start gap-3 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={googleCalendarSyncEnabled}
-                  onChange={(e) => handleToggleCalendar(e.target.checked)}
-                  className="mt-1 w-4 h-4 rounded accent-[#3525CD] cursor-pointer shrink-0"
-                />
-                <div className="min-w-0 space-y-1 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Calendar className="w-4 h-4 text-[#3525CD] shrink-0" />
-                    <span className="font-bold text-sm text-[#1B1B24]">
-                      {t('settings.google_optional.calendar_title')}
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#464555] leading-relaxed">
-                    {t('settings.google_optional.calendar_desc')}
-                  </p>
-                </div>
-              </label>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pl-7 text-xs">
-                {googleState.hasCalendarScope ? (
-                  <span className="inline-flex items-center gap-1 font-bold text-[#3525CD]">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>{t('settings.google_optional.status_authorized')}</span>
-                  </span>
-                ) : (
-                  <span className="text-[#646278] font-medium">
-                    {googleCalendarSyncEnabled
-                      ? t('settings.google_optional.status_needs_auth')
-                      : t('settings.google_optional.status_not_connected')}
-                  </span>
-                )}
-
-                {googleCalendarSyncEnabled && !googleState.hasCalendarScope && (
-                  <button
-                    type="button"
-                    onClick={() => onRequestGoogleScope('calendar')}
-                    disabled={googleState.isAuthorizing}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#3525CD] hover:bg-[#2A1CB3] text-white font-bold transition-colors disabled:opacity-60 cursor-pointer"
-                  >
-                    {googleState.isAuthorizing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    <span>{t('settings.google_optional.connect_calendar')}</span>
-                  </button>
-                )}
-              </div>
-
-              {googleCalendarSyncEnabled && (
-                <div className="pl-7 pt-1 space-y-1.5">
-                  <label className="text-xs font-bold text-[#464555] block">{t('settings.calendar_title')}</label>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={calendarName}
-                      onChange={(e) => {
-                        const nextVal = e.target.value;
-                        setCalendarName(nextVal);
-                        setCalendarNameLocked(
-                          Boolean(nextVal.trim()) && nextVal.trim() !== t('settings.calendar_default_name')
-                        );
-                      }}
-                      placeholder={t('settings.calendar_placeholder')}
-                      className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[#C7C4D8] focus:border-[#4F46E5] outline-none bg-white text-xs sm:text-sm text-[#1B1B24]"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleResetCalendarName}
-                      className="px-2.5 py-2 text-xs font-bold text-[#3525CD] bg-white border border-[#D5CEFF] hover:bg-[#F2EFFF] rounded-xl transition-colors shrink-0 cursor-pointer"
-                    >
-                      {t('settings.reset_to_default')}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </section>
-
-        {/* TIER 4: Collapsible Advanced Model Settings */}
-        <section className="card-edtech rounded-3xl overflow-hidden">
-          <button
-            type="button"
-            onClick={() => setShowAdvanced((v) => !v)}
-            aria-expanded={showAdvanced}
-            className="w-full p-5 sm:px-6 flex flex-wrap items-center justify-between gap-3 text-left hover:bg-[#FAF7FF] transition-colors cursor-pointer"
-          >
-            <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-              <Settings className="w-5 h-5 text-[#464555] shrink-0" />
-              <span className="font-display font-bold text-base text-[#1B1B24]">
-                {t('settings.tier4_title')}
-              </span>
-              <span className="text-xs font-medium px-3 py-1 rounded-full bg-[#F0ECF9] text-[#464555] truncate max-w-full">
-                {geminiModel === AUTO_MODEL ? t('settings.auto_summary_short') : geminiModel}
-              </span>
-            </div>
-            <span className="inline-flex items-center gap-1 text-xs sm:text-sm font-bold text-[#3525CD] shrink-0">
-              <span>{showAdvanced ? t('settings.tier3_collapse') : t('settings.tier3_expand')}</span>
-              {showAdvanced ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            </span>
-          </button>
-
           {showAdvanced && (
-            <div className="px-5 sm:px-6 pb-6 pt-2 border-t border-[#E3E0F4] space-y-5 bg-[#FCF8FF]/60">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs sm:text-sm font-bold text-[#464555]">
+            <div className="pt-2 space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-[#464555]">
                     {t('settings.model_config.standard_label')}
                   </label>
-                  <div className="relative">
-                    <select
-                      value={geminiModel}
-                      onChange={(e) => setGeminiModel(e.target.value)}
-                      disabled={isLoadingModels}
-                      className="w-full px-3.5 py-3 rounded-xl border border-[#C7C4D8] focus:border-[#4F46E5] outline-none bg-white text-sm text-[#1B1B24] disabled:bg-slate-100"
-                    >
-                      <option value={AUTO_MODEL}>✨ {t('settings.model_config.auto_option')}</option>
-                      {availableModels.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                          {recommended?.standard === m ? ' ★' : ''}
-                        </option>
-                      ))}
-                      {geminiModel !== AUTO_MODEL && !availableModels.includes(geminiModel) && (
-                        <option value={geminiModel}>{geminiModel}</option>
-                      )}
-                    </select>
-                    {isLoadingModels && (
-                      <Loader2 className="w-4 h-4 animate-spin text-[#4F46E5] absolute right-8 top-1/2 -translate-y-1/2" />
+                  <select
+                    value={geminiModel}
+                    onChange={(e) => setGeminiModel(e.target.value)}
+                    disabled={isLoadingModels}
+                    className="w-full px-3 py-2.5 rounded-xl border border-[#C7C4D8] focus:border-[#4F46E5] outline-none bg-white text-xs sm:text-sm text-[#1B1B24] disabled:bg-slate-100"
+                  >
+                    <option value={AUTO_MODEL}>✨ {t('settings.model_config.auto_option')}</option>
+                    {availableModels.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                        {recommended?.standard === m ? ' ★' : ''}
+                      </option>
+                    ))}
+                    {geminiModel !== AUTO_MODEL && !availableModels.includes(geminiModel) && (
+                      <option value={geminiModel}>{geminiModel}</option>
                     )}
-                  </div>
+                  </select>
                 </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-xs sm:text-sm font-bold text-[#464555]">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-[#464555]">
                     {t('settings.model_config.live_label')}
                   </label>
                   <select
                     value={geminiLiveModel}
                     onChange={(e) => setGeminiLiveModel(e.target.value)}
                     disabled={isLoadingModels}
-                    className="w-full px-3.5 py-3 rounded-xl border border-[#C7C4D8] focus:border-[#4F46E5] outline-none bg-white text-sm text-[#1B1B24] disabled:bg-slate-100"
+                    className="w-full px-3 py-2.5 rounded-xl border border-[#C7C4D8] focus:border-[#4F46E5] outline-none bg-white text-xs sm:text-sm text-[#1B1B24] disabled:bg-slate-100"
                   >
                     <option value={AUTO_MODEL}>✨ {t('settings.model_config.auto_option')}</option>
                     {availableLiveModels.map((m) => (
@@ -967,19 +796,13 @@ export function ApiKeySetupScreen({
               </div>
 
               {recommended && (
-                <div className="text-xs text-[#3525CD] bg-[#F2EFFF] border border-[#D5CEFF] rounded-xl px-3.5 py-2.5 space-y-1">
-                  <p className="font-bold flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    {t('settings.model_config.auto_summary_title')}
-                  </p>
-                  <p className="font-code text-[11px] break-all text-[#464555]">
-                    Standard: {geminiModel === AUTO_MODEL ? recommended.standard : geminiModel} · Live:{' '}
-                    {geminiLiveModel === AUTO_MODEL ? recommended.live : geminiLiveModel} · TTS: {recommended.tts}
-                  </p>
-                </div>
+                <p className="font-code text-[11px] break-all text-[#464555] bg-[#F5F2FF] border border-[#E3E0F4] rounded-xl px-3 py-2">
+                  Standard: {geminiModel === AUTO_MODEL ? recommended.standard : geminiModel} · Live:{' '}
+                  {geminiLiveModel === AUTO_MODEL ? recommended.live : geminiLiveModel} · TTS: {recommended.tts}
+                </p>
               )}
 
-              <div className="pt-2 flex justify-end">
+              <div className="flex justify-end">
                 <VersionBadge showBuildTime />
               </div>
             </div>
@@ -988,14 +811,14 @@ export function ApiKeySetupScreen({
       </form>
 
       {/* Sticky Bottom Action Bar */}
-      <div className="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t border-[#E3E0F4] py-3.5 px-4 sm:px-6 z-20">
+      <div className="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t border-[#E3E0F4] py-3 px-4 sm:px-6 z-20">
         <div className="max-w-4xl mx-auto flex items-center justify-end gap-3">
           {onCancel && (
             <button
               type="button"
               onClick={onCancel}
               disabled={isSaving}
-              className="btn-tactile-outline flex-1 sm:flex-none px-6 py-3 rounded-xl font-bold text-sm sm:text-base disabled:opacity-50 cursor-pointer"
+              className="btn-tactile-outline flex-1 sm:flex-none px-6 py-2.5 rounded-xl font-bold text-sm sm:text-base disabled:opacity-50 cursor-pointer"
             >
               {t('settings.cancel')}
             </button>
@@ -1004,7 +827,7 @@ export function ApiKeySetupScreen({
             type="submit"
             form="settings-form"
             disabled={!apiKey.trim() || isSaving || keyStatus === 'verifying'}
-            className="btn-tactile-primary flex-1 sm:flex-none px-8 py-3 rounded-xl font-bold text-sm sm:text-base disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"
+            className="btn-tactile-primary flex-1 sm:flex-none px-8 py-2.5 rounded-xl font-bold text-sm sm:text-base disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"
           >
             {isSaving ? (
               <>
@@ -1014,7 +837,7 @@ export function ApiKeySetupScreen({
             ) : (
               <>
                 <CheckCircle2 className="w-4 h-4" />
-                <span>{t('settings.save')}</span>
+                <span>{t('settings.save_short')}</span>
               </>
             )}
           </button>

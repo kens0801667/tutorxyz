@@ -380,27 +380,27 @@
     "voices": {
       "Kore": {
         "tag": "クリアな女性声",
-        "desc": "明瞭で自然な標準ボイス（既定）"
+        "desc": "明るく自然（標準）"
       },
       "Aoede": {
         "tag": "やさしい女性声",
-        "desc": "温かく穏やかな語り口"
+        "desc": "優しく穏やか"
       },
       "Zephyr": {
         "tag": "軽やかな女性声",
-        "desc": "明るくテンポの良い声"
+        "desc": "軽やかで明快"
       },
       "Puck": {
         "tag": "元気な男性声",
-        "desc": "親しみやすく活気のある声"
+        "desc": "元気で楽しい"
       },
       "Charon": {
         "tag": "落ち着いた男性声",
-        "desc": "知的で聞き取りやすい声"
+        "desc": "落ち着いた丁寧さ"
       },
       "Fenrir": {
         "tag": "力強い男性声",
-        "desc": "深みがありはっきりした発音"
+        "desc": "重厚でハキハキ"
       }
     },
     "google_optional": {
@@ -418,7 +418,21 @@
       "connect_drive": "Google Drive を認証",
       "connect_calendar": "Google カレンダーを認証"
     },
-    "tier4_title": "高度な Gemini モデル設定"
+    "tier4_title": "高度な Gemini モデル設定",
+    "quota_help_link": "無料枠と利用説明",
+    "storage_local_short": "この端末に保存",
+    "storage_session_short": "今回のみ",
+    "voice_section_title": "音声と音量",
+    "voice_free_preview_short": "試聴はクォータ消費ゼロ",
+    "cloud_drive_short": "Google Drive 同期",
+    "cloud_calendar_short": "Google カレンダー記録",
+    "advanced_short": "詳細モデル設定",
+    "expand_short": "開く",
+    "collapse_short": "閉じる",
+    "save_short": "設定を保存",
+    "valid_short": "有効",
+    "reverify_short": "再確認",
+    "test_short": "テスト"
   },
   "mic_check": {
     "title": "マイクチェック",
@@ -558,5 +572,42 @@
       "generateWrittenTest": "筆記テスト生成",
       "liveSession": "ライブスピーキング接続"
     }
+  },
+  "landing": {
+    "subtitle_short": "Teacher Gemini のリアルタイム音声とクイズで、毎日楽しく英単語を声に出して学べます。",
+    "feature_1": "写真やテーマから専用レッスンを即作成",
+    "feature_2": "Teacher Gemini とリアルタイム発音・スピーキング",
+    "feature_3": "筆記クイズ＋苦手単語の復習で確実に定着",
+    "feature_1_short": "写真で即作成",
+    "feature_2_short": "AI 音声対話",
+    "feature_3_short": "筆記＆復習",
+    "step1_title": "1. Google 連携で始める",
+    "step1_button": "Google アカウントでログイン",
+    "step1_hint": "おすすめ · カレンダー記録と設定を自動同期",
+    "why_google_link": "なぜ Google ログイン？",
+    "or_divider": "またはログインせず API キーで開始",
+    "step2_title": "2. Gemini API キー",
+    "why_key_link": "なぜキーが必要？",
+    "session_short": "今回のみ使用（タブを閉じると消去）",
+    "start_cta": "学習を始める",
+    "info_footer_link": "使い方・よくある質問"
+  },
+  "info_page": {
+    "title": "tutorxyz ガイド",
+    "back_home": "トップへ戻る",
+    "back_settings": "設定へ戻る",
+    "nav_google": "Google ログイン",
+    "nav_key": "API キーについて",
+    "nav_usage": "API 利用箇所",
+    "sec1_title": "1. なぜ Google ログインが選べるの？",
+    "sec1_badge": "完全任意・ログインなしでも全機能利用可能",
+    "sec2_title": "2. なぜ Gemini API キーが必要？無料？",
+    "sec2_reassure": "無料枠はカード登録不要で課金ゼロ · キーは端末またはご自身の Google のみ保存",
+    "step_badge": "ステップ {{n}}",
+    "step1_title": "Google AI Studio を開く",
+    "step2_title": "無料 API キーを作成",
+    "step3_title": "貼り付けてすぐ開始",
+    "sec3_title": "3. API キーはどこで使われる？",
+    "led_pill": "右上の Gemini ランプで通信・利用回数を常時確認"
   }
 }

@@ -2,28 +2,19 @@ import React, { useState } from 'react';
 import {
   BookOpen,
   LogIn,
-  Calendar,
-  HardDrive,
   Globe,
   Loader2,
   AlertCircle,
   Sparkles,
   Volume2,
-  ShieldCheck,
-  Star,
   Mic,
   Key,
   Eye,
   EyeOff,
-  ExternalLink,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   ArrowRight,
-  Lock,
-  Cpu,
   Camera,
   PenTool,
+  HelpCircle,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ApiKeyStorageMode } from '../types';
@@ -31,10 +22,12 @@ import { validateGeminiApiKey, ClassifiedGeminiError } from '../services/gemini'
 import { trackLanguageChange } from '../services/analytics';
 import { VersionBadge } from './VersionBadge';
 import { ApiErrorBanner } from './ApiErrorBanner';
+import type { InfoGuideSection } from './InfoGuideScreen';
 
 interface Props {
   onStartWithApiKey: (apiKey: string, storageMode: ApiKeyStorageMode) => Promise<void> | void;
   onRestoreFromGoogle: () => void;
+  onOpenInfoGuide?: (section: InfoGuideSection) => void;
   isLoggingIn?: boolean;
   loginError?: string | null;
   initialApiKey?: string;
@@ -44,6 +37,7 @@ interface Props {
 export function LoginScreen({
   onStartWithApiKey,
   onRestoreFromGoogle,
+  onOpenInfoGuide,
   isLoggingIn = false,
   loginError = null,
   initialApiKey = '',
@@ -55,7 +49,6 @@ export function LoginScreen({
   const [sessionOnly, setSessionOnly] = useState(initialStorageMode === 'session');
   const [isValidating, setIsValidating] = useState(false);
   const [validationError, setValidationError] = useState<ClassifiedGeminiError | null>(null);
-  const [showGuide, setShowGuide] = useState(false);
 
   const languages = [
     { code: 'zh-Hant', name: '繁體中文' },
@@ -101,17 +94,30 @@ export function LoginScreen({
     }
   };
 
-  const apiUsageItems = [
-    { icon: Sparkles, key: 'vocab', color: 'text-[#3525CD] bg-[#F2EFFF] border-[#DFD8FF]' },
-    { icon: Camera, key: 'ocr', color: 'text-[#7C3AED] bg-[#F5F3FF] border-[#DDD6FE]' },
-    { icon: Volume2, key: 'tts', color: 'text-[#D97706] bg-[#FFF4EC] border-[#FFD7B8]' },
-    { icon: Mic, key: 'speaking', color: 'text-[#006E4C] bg-[#E6FBF0] border-[#BEFFDC]' },
-    { icon: PenTool, key: 'written', color: 'text-[#2563EB] bg-[#EFF6FF] border-[#BFDBFE]' },
+  const features = [
+    {
+      icon: Camera,
+      text: t('landing.feature_1'),
+      short: t('landing.feature_1_short'),
+      chipColor: 'bg-[#F2EFFF] text-[#3525CD] border-[#DFD8FF]',
+    },
+    {
+      icon: Mic,
+      text: t('landing.feature_2'),
+      short: t('landing.feature_2_short'),
+      chipColor: 'bg-[#E6FBF0] text-[#003825] border-[#BEFFDC]',
+    },
+    {
+      icon: PenTool,
+      text: t('landing.feature_3'),
+      short: t('landing.feature_3_short'),
+      chipColor: 'bg-[#FFF4EC] text-[#6E3900] border-[#FFD7B8]',
+    },
   ];
 
   return (
     <div className="min-h-screen bg-[#FCF8FF] text-[#1B1B24] flex flex-col">
-      {/* Unified Top Bar */}
+      {/* Unified Minimal Top Bar */}
       <header className="w-full bg-white/90 backdrop-blur-md border-b border-[#E3E0F4] sticky top-0 z-20">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -147,57 +153,160 @@ export function LoginScreen({
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10 flex flex-col justify-center gap-8 sm:gap-10">
-        {/* Hero Grid: API Key Direct Start Left + Teacher Gemini Preview Right */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-9 items-start">
-          <div className="lg:col-span-7 space-y-5 text-left">
-            <div className="flex flex-wrap items-center gap-2">
+      {/* Main Content: Single-Viewport Focused Feature Showcase + Guided Start Card */}
+      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10 flex items-center">
+        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 items-center">
+          {/* Left Column: App Feature Value Prop + Compact Flashcard Preview */}
+          <section className="lg:col-span-6 space-y-5 text-left">
+            <div className="space-y-3">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F2EFFF] text-[#3525CD] text-xs font-bold border border-[#DFD8FF]">
                 <Sparkles className="w-3.5 h-3.5 shrink-0" />
                 <span>{t('login.badge_audience')}</span>
               </span>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E6FBF0] text-[#003825] text-xs font-bold border border-[#BEFFDC]">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#006E4C] shrink-0" />
-                <span>{t('onboarding.no_login_badge')}</span>
-              </span>
-            </div>
 
-            <div className="space-y-2">
-              <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-extrabold text-[#1B1B24] tracking-tight leading-[1.18]">
+              <h1 className="font-display text-3xl sm:text-4xl lg:text-[42px] font-extrabold text-[#1B1B24] tracking-tight leading-[1.15]">
                 {t('login.subtitle')}
               </h1>
-              <p className="text-[#464555] text-sm sm:text-base leading-relaxed max-w-xl">
-                {t('login.description')}
+              <p className="text-[#464555] text-sm sm:text-base leading-relaxed max-w-lg">
+                {t('landing.subtitle_short')}
               </p>
             </div>
 
-            {/* Direct API Key Entry Card */}
-            <div className="card-edtech rounded-3xl p-5 sm:p-6 space-y-4">
-              {/* Free Key Reassurance Callout */}
-              <div className="flex items-start gap-2.5 px-3.5 py-3 rounded-2xl bg-[#E6FBF0] border border-[#A7F3D0] text-[#003825] text-xs sm:text-sm leading-relaxed">
-                <CheckCircle2 className="w-4 h-4 text-[#006E4C] shrink-0 mt-0.5" />
-                <div className="space-y-0.5">
-                  <p className="font-bold">{t('onboarding.free_key_title')}</p>
-                  <p className="text-xs opacity-90">{t('onboarding.free_key_desc')}</p>
+            {/* Mobile: Compact Feature Pills */}
+            <div className="flex flex-wrap gap-2 lg:hidden">
+              {features.map(({ icon: Icon, short, chipColor }, idx) => (
+                <span
+                  key={idx}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-bold ${chipColor}`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{short}</span>
+                </span>
+              ))}
+            </div>
+
+            {/* Desktop: 3 Scannable App Feature Highlights */}
+            <ul className="hidden lg:block space-y-2.5">
+              {features.map(({ icon: Icon, text, chipColor }, idx) => (
+                <li key={idx} className="flex items-center gap-3 text-sm font-bold text-[#1B1B24]">
+                  <span className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 ${chipColor}`}>
+                    <Icon className="w-4 h-4" />
+                  </span>
+                  <span>{text}</span>
+                </li>
+              ))}
+            </ul>
+
+            {/* Desktop: Clean Compact Teacher Gemini Flashcard Preview */}
+            <div className="hidden lg:block card-edtech rounded-3xl p-4 bg-gradient-to-br from-[#F7F4FF] via-white to-[#FCF8FF]">
+              <div className="bg-white rounded-2xl border border-[#E3E0F4] p-4 flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#4F46E5] to-[#7C3AED] text-white flex items-center justify-center shadow-sm shrink-0">
+                    <Mic className="w-6 h-6" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-baseline gap-2">
+                      <span className="font-display text-2xl font-extrabold text-[#1B1B24]">library</span>
+                      <span className="text-sm font-bold text-[#3525CD]">{t('login.preview_word_meaning')}</span>
+                    </div>
+                    <div className="font-code text-xs text-[#464555]">li · bra · ry · /ˈlaɪ.brer.i/</div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#F2EFFF] text-[#3525CD] border border-[#D5CEFF] text-xs font-bold">
+                    <Volume2 className="w-3.5 h-3.5" />
+                    <span>{t('learning.pronounce')}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#FFF4EC] text-[#6E3900] border border-[#FFD7B8] text-xs font-bold">
+                    <Sparkles className="w-3.5 h-3.5 text-[#FE932C]" />
+                    <span>{t('learning.explanation')}</span>
+                  </span>
                 </div>
               </div>
+            </div>
+          </section>
 
-              <div className="space-y-2">
+          {/* Right Column: Guided Start Card (Step 1 Google Sync -> Divider -> Step 2 Direct API Key) */}
+          <section className="lg:col-span-6">
+            <div className="card-edtech rounded-3xl p-5 sm:p-7 space-y-5">
+              {/* Path 1: Gently Guided Google Sign-In First */}
+              <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label htmlFor="onboarding-api-key" className="text-sm font-bold text-[#1B1B24] flex items-center gap-1.5">
-                    <Key className="w-4 h-4 text-[#3525CD]" />
-                    <span>{t('settings.api_key_title')}</span>
-                  </label>
-                  <a
-                    href="https://aistudio.google.com/app/apikey"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-xs font-bold text-[#3525CD] hover:underline"
+                  <h2 className="font-display font-bold text-sm sm:text-base text-[#1B1B24]">
+                    {t('landing.step1_title')}
+                  </h2>
+                  {onOpenInfoGuide && (
+                    <button
+                      type="button"
+                      data-testid="why-google-link"
+                      onClick={() => onOpenInfoGuide('google')}
+                      className="inline-flex items-center gap-1 text-xs font-bold text-[#3525CD] hover:underline cursor-pointer"
+                    >
+                      <HelpCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t('landing.why_google_link')}</span>
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  data-testid="google-restore-btn"
+                  onClick={onRestoreFromGoogle}
+                  disabled={isLoggingIn}
+                  className="btn-tactile-soft-indigo w-full py-3.5 px-5 rounded-2xl font-bold text-sm sm:text-base inline-flex items-center justify-center gap-2.5 disabled:opacity-60 cursor-pointer"
+                >
+                  {isLoggingIn ? (
+                    <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                  ) : (
+                    <LogIn className="w-5 h-5 shrink-0" />
+                  )}
+                  <span>{isLoggingIn ? t('login.logging_in') : t('landing.step1_button')}</span>
+                </button>
+
+                <p className="text-center text-xs font-medium text-[#464555]">{t('landing.step1_hint')}</p>
+
+                {loginError && (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2.5 text-left px-3.5 py-2.5 rounded-xl bg-[#FFF4EC] border border-[#FFD7B8] text-[#6E3900] text-xs sm:text-sm font-medium"
                   >
-                    <span>{t('onboarding.get_free_key_link')}</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
+                    <AlertCircle className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
+                    <span>{loginError}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Clean Divider */}
+              <div className="relative flex items-center py-0.5">
+                <div className="flex-1 border-t border-[#E3E0F4]" />
+                <span className="px-3 text-xs font-semibold text-[#646278] text-center">
+                  {t('landing.or_divider')}
+                </span>
+                <div className="flex-1 border-t border-[#E3E0F4]" />
+              </div>
+
+              {/* Path 2: Local-First Direct API Key */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="onboarding-api-key"
+                    className="font-display font-bold text-sm sm:text-base text-[#1B1B24] flex items-center gap-1.5"
+                  >
+                    <Key className="w-4 h-4 text-[#3525CD] shrink-0" />
+                    <span>{t('landing.step2_title')}</span>
+                  </label>
+                  {onOpenInfoGuide && (
+                    <button
+                      type="button"
+                      data-testid="why-key-link"
+                      onClick={() => onOpenInfoGuide('key')}
+                      className="inline-flex items-center gap-1 text-xs font-bold text-[#3525CD] hover:underline cursor-pointer"
+                    >
+                      <HelpCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t('landing.why_key_link')}</span>
+                    </button>
+                  )}
                 </div>
 
                 <div className="relative">
@@ -229,209 +338,61 @@ export function LoginScreen({
                   </button>
                 </div>
 
-                {/* Session-only storage checkbox */}
-                <label className="flex items-start gap-2.5 pt-1 cursor-pointer select-none text-xs sm:text-sm text-[#464555]">
+                <label className="inline-flex items-center gap-2 cursor-pointer select-none text-xs sm:text-sm text-[#464555] font-medium">
                   <input
                     type="checkbox"
                     checked={sessionOnly}
                     onChange={(e) => setSessionOnly(e.target.checked)}
-                    className="mt-0.5 w-4 h-4 rounded accent-[#3525CD] cursor-pointer shrink-0"
+                    className="w-4 h-4 rounded accent-[#3525CD] cursor-pointer shrink-0"
                   />
-                  <span>
-                    <strong className="text-[#1B1B24] font-semibold">{t('onboarding.session_only_label')}</strong>
-                    <span className="block text-xs text-[#646278] mt-0.5">
-                      {sessionOnly ? t('onboarding.session_only_active_hint') : t('onboarding.local_storage_hint')}
-                    </span>
-                  </span>
+                  <span>{t('landing.session_short')}</span>
                 </label>
-              </div>
 
-              {validationError && (
-                <ApiErrorBanner error={validationError} onDismiss={() => setValidationError(null)} compact />
-              )}
-
-              {/* Primary CTA */}
-              <button
-                type="button"
-                onClick={handleContinue}
-                disabled={!apiKey.trim() || isValidating}
-                className="btn-tactile-primary w-full py-3.5 px-6 rounded-2xl font-bold text-base sm:text-lg disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 cursor-pointer"
-              >
-                {isValidating ? (
-                  <>
-                    <Loader2 className="w-5 h-5 animate-spin shrink-0" />
-                    <span>{t('onboarding.verifying_key')}</span>
-                  </>
-                ) : (
-                  <>
-                    <span>{t('onboarding.start_button')}</span>
-                    <ArrowRight className="w-5 h-5 shrink-0" />
-                  </>
+                {validationError && (
+                  <ApiErrorBanner error={validationError} onDismiss={() => setValidationError(null)} compact />
                 )}
-              </button>
 
-              {/* Collapsible 3-step Free Key Guide */}
-              <div className="border-t border-[#ECE8F8] pt-3">
                 <button
                   type="button"
-                  onClick={() => setShowGuide((v) => !v)}
-                  aria-expanded={showGuide}
-                  className="w-full flex items-center justify-between gap-2 text-xs sm:text-sm font-bold text-[#3525CD] hover:text-[#2A1CB3] cursor-pointer"
+                  onClick={handleContinue}
+                  disabled={!apiKey.trim() || isValidating}
+                  className="btn-tactile-primary w-full py-3.5 px-6 rounded-2xl font-bold text-base sm:text-lg disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <span>{t('onboarding.how_to_get_key_title')}</span>
-                  {showGuide ? <ChevronUp className="w-4 h-4 shrink-0" /> : <ChevronDown className="w-4 h-4 shrink-0" />}
+                  {isValidating ? (
+                    <>
+                      <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                      <span>{t('onboarding.verifying_key')}</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>{t('landing.start_cta')}</span>
+                      <ArrowRight className="w-5 h-5 shrink-0" />
+                    </>
+                  )}
                 </button>
-                {showGuide && (
-                  <ol className="mt-2.5 space-y-1.5 text-xs text-[#464555] list-decimal list-inside bg-[#F8F6FF] p-3.5 rounded-xl border border-[#E3E0F4] leading-relaxed">
-                    <li>{t('onboarding.guide_step_1')}</li>
-                    <li>{t('onboarding.guide_step_2')}</li>
-                    <li>{t('onboarding.guide_step_3')}</li>
-                  </ol>
-                )}
-              </div>
-
-              {/* Optional Google Restore Divider */}
-              <div className="border-t border-[#ECE8F8] pt-3.5 space-y-2.5">
-                {loginError && (
-                  <div
-                    role="alert"
-                    className="flex items-start gap-2.5 text-left px-3.5 py-2.5 rounded-xl bg-[#FFF4EC] border border-[#FFD7B8] text-[#6E3900] text-xs sm:text-sm font-medium"
-                  >
-                    <AlertCircle className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
-                    <span>{loginError}</span>
-                  </div>
-                )}
-
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                  <span className="text-xs text-[#646278] flex items-center gap-1.5">
-                    <Lock className="w-3.5 h-3.5 shrink-0" />
-                    <span>{t('onboarding.google_optional_prompt')}</span>
-                  </span>
-                  <button
-                    type="button"
-                    data-testid="google-restore-btn"
-                    onClick={onRestoreFromGoogle}
-                    disabled={isLoggingIn}
-                    className="btn-tactile-outline inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold disabled:opacity-60 cursor-pointer shrink-0"
-                  >
-                    {isLoggingIn ? (
-                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                    ) : (
-                      <LogIn className="w-4 h-4 shrink-0" />
-                    )}
-                    <span>{isLoggingIn ? t('login.logging_in') : t('onboarding.google_restore_button')}</span>
-                  </button>
-                </div>
               </div>
             </div>
-          </div>
-
-          {/* Right Column: Teacher Gemini Preview + Privacy Trust */}
-          <div className="lg:col-span-5 space-y-4">
-            <div className="card-edtech rounded-3xl p-5 sm:p-6 bg-gradient-to-br from-[#F7F4FF] via-white to-[#FCF8FF] space-y-4">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#4F46E5] to-[#7C3AED] text-white flex items-center justify-center shadow-sm">
-                    <Mic className="w-4 h-4" />
-                  </div>
-                  <span className="font-bold text-sm text-[#1B1B24]">{t('login.preview_title')}</span>
-                </div>
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FFEDE3] text-[#6E3900] text-xs font-bold">
-                  <Star className="w-3 h-3 fill-[#FE932C] text-[#FE932C]" />
-                  {t('login.preview_streak')}
-                </span>
-              </div>
-
-              <div className="bg-white rounded-2xl border border-[#E3E0F4] p-5 shadow-sm space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#F2EFFF] text-[#3525CD] text-xs font-bold">n.</span>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#BEFFDC] text-[#003825] text-xs font-bold">
-                    <Volume2 className="w-3 h-3" />
-                    {t('login.preview_ai_badge')}
-                  </span>
-                </div>
-
-                <div>
-                  <div className="font-display text-3xl font-extrabold text-[#1B1B24] tracking-tight">library</div>
-                  <div className="font-code text-xs text-[#464555] mt-0.5">li · bra · ry · /ˈlaɪ.brer.i/</div>
-                  <div className="text-lg font-bold text-[#3525CD] mt-1">{t('login.preview_word_meaning')}</div>
-                </div>
-
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F2EFFF] text-[#3525CD] border border-[#D5CEFF] text-xs font-bold">
-                    <Volume2 className="w-3.5 h-3.5" />
-                    {t('learning.pronounce')}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FFF4EC] text-[#6E3900] border border-[#FFD7B8] text-xs font-bold">
-                    <Sparkles className="w-3.5 h-3.5 text-[#FE932C]" />
-                    {t('learning.explanation')}
-                  </span>
-                </div>
-              </div>
-
-              <p className="text-xs text-[#464555] leading-relaxed">{t('onboarding.local_privacy_note')}</p>
-            </div>
-
-            {/* Optional Google Enhancements Preview */}
-            <div className="card-edtech rounded-2xl p-4 sm:p-5 space-y-3">
-              <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-[#1B1B24]">
-                <ShieldCheck className="w-4 h-4 text-[#3525CD] shrink-0" />
-                <span>{t('onboarding.google_optional_section_title')}</span>
-              </div>
-              <div className="space-y-2.5 text-xs text-[#464555]">
-                <div className="flex items-start gap-2.5">
-                  <HardDrive className="w-4 h-4 text-[#006E4C] shrink-0 mt-0.5" />
-                  <p>
-                    <strong className="text-[#1B1B24]">{t('onboarding.google_drive_short')}：</strong>
-                    {t('onboarding.google_drive_short_desc')}
-                  </p>
-                </div>
-                <div className="flex items-start gap-2.5">
-                  <Calendar className="w-4 h-4 text-[#3525CD] shrink-0 mt-0.5" />
-                  <p>
-                    <strong className="text-[#1B1B24]">{t('onboarding.google_calendar_short')}：</strong>
-                    {t('onboarding.google_calendar_short_desc')}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Transparent API Usage Breakdown */}
-        <section className="space-y-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-[#1B1B24]">
-              <Cpu className="w-5 h-5 text-[#3525CD] shrink-0" />
-              <h2 className="font-display font-bold text-base sm:text-lg">{t('onboarding.api_usage_title')}</h2>
-            </div>
-            <span className="text-xs font-semibold text-[#464555]">{t('onboarding.api_usage_led_hint')}</span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-            {apiUsageItems.map(({ icon: Icon, key, color }) => (
-              <div key={key} className="card-edtech rounded-2xl p-4 space-y-2">
-                <div className={`w-8 h-8 rounded-xl border flex items-center justify-center ${color}`}>
-                  <Icon className="w-4 h-4" />
-                </div>
-                <h3 className="font-bold text-xs sm:text-sm text-[#1B1B24]">
-                  {t(`onboarding.api_usage.${key}.title`)}
-                </h3>
-                <p className="text-xs text-[#464555] leading-relaxed">{t(`onboarding.api_usage.${key}.desc`)}</p>
-              </div>
-            ))}
-          </div>
-        </section>
+          </section>
+        </div>
       </main>
 
-      {/* Clean Footer */}
-      <footer className="w-full bg-white border-t border-[#E3E0F4] py-5 px-4">
+      {/* Clean Minimal Footer */}
+      <footer className="w-full bg-white border-t border-[#E3E0F4] py-4 px-4">
         <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs sm:text-sm">
           <div className="flex flex-wrap items-center justify-center gap-5 font-medium">
-            <a href="/privacy.html" className="text-[#3525CD] hover:underline">
+            {onOpenInfoGuide && (
+              <button
+                type="button"
+                onClick={() => onOpenInfoGuide('google')}
+                className="text-[#3525CD] hover:underline font-bold cursor-pointer"
+              >
+                {t('landing.info_footer_link')}
+              </button>
+            )}
+            <a href="/privacy.html" className="text-[#464555] hover:text-[#3525CD]">
               {t('login.privacy')}
             </a>
-            <a href="/terms.html" className="text-[#3525CD] hover:underline">
+            <a href="/terms.html" className="text-[#464555] hover:text-[#3525CD]">
               {t('login.terms')}
             </a>
             <a href="mailto:support@tutorxyz.ken7.me" className="text-[#464555] hover:text-[#1B1B24]">

@@ -380,27 +380,27 @@
     "voices": {
       "Kore": {
         "tag": "Femenina clara",
-        "desc": "Nítida y natural (predeterminada)"
+        "desc": "Clara y amable (predet.)"
       },
       "Aoede": {
         "tag": "Femenina cálida",
-        "desc": "Suave, cercana y melodiosa"
+        "desc": "Cálida y suave"
       },
       "Zephyr": {
         "tag": "Femenina ágil",
-        "desc": "Brillante y con energía"
+        "desc": "Ágil y nítida"
       },
       "Puck": {
         "tag": "Masculina alegre",
-        "desc": "Animada y expresiva"
+        "desc": "Alegre y dinámica"
       },
       "Charon": {
         "tag": "Masculina serena",
-        "desc": "Calmada, clara e informativa"
+        "desc": "Serena y precisa"
       },
       "Fenrir": {
         "tag": "Masculina firme",
-        "desc": "Grave, estable y decidida"
+        "desc": "Profunda y firme"
       }
     },
     "google_optional": {
@@ -418,7 +418,21 @@
       "connect_drive": "Autorizar Drive",
       "connect_calendar": "Autorizar Calendar"
     },
-    "tier4_title": "Configuración avanzada de modelos Gemini"
+    "tier4_title": "Configuración avanzada de modelos Gemini",
+    "quota_help_link": "Cuota gratuita y uso",
+    "storage_local_short": "Recordar aquí",
+    "storage_session_short": "Solo esta sesión",
+    "voice_section_title": "Voz y volumen",
+    "voice_free_preview_short": "Vista previa sin cuota",
+    "cloud_drive_short": "Respaldo Google Drive",
+    "cloud_calendar_short": "Registro Google Calendar",
+    "advanced_short": "Modelos avanzados",
+    "expand_short": "Abrir",
+    "collapse_short": "Cerrar",
+    "save_short": "Guardar cambios",
+    "valid_short": "Válida",
+    "reverify_short": "Verificar",
+    "test_short": "Probar"
   },
   "mic_check": {
     "title": "Prueba de micrófono",
@@ -558,5 +572,42 @@
       "generateWrittenTest": "Generar examen escrito",
       "liveSession": "Sesión oral en vivo"
     }
+  },
+  "landing": {
+    "subtitle_short": "Voz en vivo con Teacher Gemini y quizzes interactivos para hablar inglés con confianza cada día.",
+    "feature_1": "Crea lecciones al instante por tema o foto",
+    "feature_2": "Práctica oral en vivo y pronunciación con Teacher Gemini",
+    "feature_3": "Quiz escrito y repaso enfocado en palabras difíciles",
+    "feature_1_short": "Foto o tema",
+    "feature_2_short": "Voz IA en vivo",
+    "feature_3_short": "Quiz y repaso",
+    "step1_title": "1. Empezar con sincronización",
+    "step1_button": "Iniciar sesión con Google",
+    "step1_hint": "Recomendado · Sincroniza calendario y ajustes",
+    "why_google_link": "¿Por qué iniciar con Google?",
+    "or_divider": "O sin cuenta, pega tu clave API",
+    "step2_title": "2. Clave API de Gemini",
+    "why_key_link": "¿Por qué necesito una clave?",
+    "session_short": "Solo esta sesión (se borra al cerrar)",
+    "start_cta": "Comenzar a aprender",
+    "info_footer_link": "Guía y preguntas frecuentes"
+  },
+  "info_page": {
+    "title": "Guía de tutorxyz",
+    "back_home": "Volver al inicio",
+    "back_settings": "Volver a ajustes",
+    "nav_google": "Por qué Google",
+    "nav_key": "Por qué clave API",
+    "nav_usage": "Uso de API",
+    "sec1_title": "1. ¿Por qué iniciar sesión con Google?",
+    "sec1_badge": "Totalmente opcional · Aprende sin cuenta",
+    "sec2_title": "2. ¿Por qué una clave API de Gemini? ¿Es gratis?",
+    "sec2_reassure": "Plan gratuito sin tarjeta y sin cargos · Tu clave solo se guarda en tu dispositivo o Drive",
+    "step_badge": "Paso {{n}}",
+    "step1_title": "Abre Google AI Studio",
+    "step2_title": "Crea una clave gratis",
+    "step3_title": "Pégala y comienza",
+    "sec3_title": "3. ¿Dónde se usa la clave API?",
+    "led_pill": "Indicador Gemini arriba: muestra actividad en tiempo real"
   }
 }

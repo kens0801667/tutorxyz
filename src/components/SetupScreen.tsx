@@ -468,19 +468,6 @@ export function SetupScreen({
               <span>{t('setup.start_button')}</span>
               <ArrowRight className="w-5 h-5" />
             </button>
-
-            <p className="text-center text-xs text-[#646278] pt-1 leading-relaxed">
-              {t('api_status.byok_footer_note')}{' '}
-              {onOpenSettings && (
-                <button
-                  type="button"
-                  onClick={onOpenSettings}
-                  className="text-[#3525CD] hover:underline font-bold cursor-pointer"
-                >
-                  {t('api_status.open_settings')}
-                </button>
-              )}
-            </p>
           </div>
         )}
       </div>

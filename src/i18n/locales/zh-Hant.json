@@ -380,27 +380,27 @@
     "voices": {
       "Kore": {
         "tag": "清晰女聲",
-        "desc": "明亮標準、自然親切（預設）"
+        "desc": "明亮親切（預設）"
       },
       "Aoede": {
         "tag": "溫柔女聲",
-        "desc": "溫暖柔和、像故事姐姐陪伴"
+        "desc": "溫柔自然陪伴"
       },
       "Zephyr": {
         "tag": "輕快女聲",
-        "desc": "清亮活潑、節奏明朗有朝氣"
+        "desc": "輕快清晰朝氣"
       },
       "Puck": {
         "tag": "活力男聲",
-        "desc": "開朗風趣、互動感十足"
+        "desc": "活潑有趣互動"
       },
       "Charon": {
         "tag": "知性男聲",
-        "desc": "沉穩清晰、條理分明"
+        "desc": "沉穩清晰耐心"
       },
       "Fenrir": {
         "tag": "厚實男聲",
-        "desc": "低沉穩重、吐字紮實有力"
+        "desc": "低沉穩重有力"
       }
     },
     "google_optional": {
@@ -418,7 +418,21 @@
       "connect_drive": "授權 Google Drive",
       "connect_calendar": "授權 Google 日曆"
     },
-    "tier4_title": "進階 Gemini 模型設定"
+    "tier4_title": "進階 Gemini 模型設定",
+    "quota_help_link": "免費額度與用量說明",
+    "storage_local_short": "記住此裝置",
+    "storage_session_short": "僅本次使用",
+    "voice_section_title": "語音與音量",
+    "voice_free_preview_short": "試聽不消耗額度",
+    "cloud_drive_short": "Google Drive 備份",
+    "cloud_calendar_short": "Google 日曆紀錄",
+    "advanced_short": "進階模型設定",
+    "expand_short": "展開",
+    "collapse_short": "收合",
+    "save_short": "儲存設定",
+    "valid_short": "有效",
+    "reverify_short": "重新驗證",
+    "test_short": "測試"
   },
   "mic_check": {
     "title": "麥克風檢查",
@@ -558,5 +572,42 @@
       "generateWrittenTest": "產生筆試測驗題",
       "liveSession": "即時口說語音連線"
     }
+  },
+  "landing": {
+    "subtitle_short": "結合 Teacher Gemini 即時語音與互動測驗，讓孩子每天輕鬆開口學英文單字。",
+    "feature_1": "拍照或選主題，秒建專屬單字課",
+    "feature_2": "Teacher Gemini 即時語音口說＋發音糾正",
+    "feature_3": "互動筆試＋錯題重練，進步看得見",
+    "feature_1_short": "拍照秒建課",
+    "feature_2_short": "AI 即時口說",
+    "feature_3_short": "互動筆試重練",
+    "step1_title": "1. 雲端同步開始",
+    "step1_button": "使用 Google 帳號登入",
+    "step1_hint": "推薦 · 自動同步學習日曆與設定",
+    "why_google_link": "為何需要登入 Google？",
+    "or_divider": "或免登入，直接貼上金鑰開始",
+    "step2_title": "2. Gemini API 金鑰",
+    "why_key_link": "為何需要金鑰？",
+    "session_short": "僅本次使用（離開即清除）",
+    "start_cta": "開始學習",
+    "info_footer_link": "使用說明與常見問題"
+  },
+  "info_page": {
+    "title": "tutorxyz 使用說明",
+    "back_home": "返回首頁",
+    "back_settings": "返回設定",
+    "nav_google": "為何登入 Google",
+    "nav_key": "為何需要金鑰",
+    "nav_usage": "API 用量與指示燈",
+    "sec1_title": "1. 為何需要登入 Google？",
+    "sec1_badge": "完全選配，免登入也能完整學習",
+    "sec2_title": "2. 為何需要 Gemini API 金鑰？會收費嗎？",
+    "sec2_reassure": "免費版不綁信用卡絕不扣款 · 金鑰僅存本機或個人雲端，不經第三方伺服器",
+    "step_badge": "步驟 {{n}}",
+    "step1_title": "開啟 Google AI Studio",
+    "step2_title": "建立免費 API 金鑰",
+    "step3_title": "貼回首頁立即學習",
+    "sec3_title": "3. 哪裡會用到 API 金鑰？",
+    "led_pill": "右上角 Gemini 指示燈：即時顯示連線與用量"
   }
 }

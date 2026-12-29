@@ -380,27 +380,27 @@
     "voices": {
       "Kore": {
         "tag": "Klar (Weiblich)",
-        "desc": "Deutlich und natürlich (Standard)"
+        "desc": "Klar & freundlich"
       },
       "Aoede": {
         "tag": "Warm (Weiblich)",
-        "desc": "Sanft und angenehm begleitend"
+        "desc": "Sanft & ruhig"
       },
       "Zephyr": {
         "tag": "Frisch (Weiblich)",
-        "desc": "Hell, freundlich und lebendig"
+        "desc": "Lebendig & deutlich"
       },
       "Puck": {
         "tag": "Lebhaft (Männlich)",
-        "desc": "Aufgeweckt und interaktiv"
+        "desc": "Fröhlich & aktiv"
       },
       "Charon": {
         "tag": "Ruhig (Männlich)",
-        "desc": "Sachlich, klar und entspannt"
+        "desc": "Ruhig & strukturiert"
       },
       "Fenrir": {
         "tag": "Markant (Männlich)",
-        "desc": "Tief, stabil und fokussiert"
+        "desc": "Tief & präzise"
       }
     },
     "google_optional": {
@@ -418,7 +418,21 @@
       "connect_drive": "Drive verbinden",
       "connect_calendar": "Kalender verbinden"
     },
-    "tier4_title": "Erweiterte Gemini-Modelleinstellungen"
+    "tier4_title": "Erweiterte Gemini-Modelleinstellungen",
+    "quota_help_link": "Gratis-Kontingent & Info",
+    "storage_local_short": "Hier merken",
+    "storage_session_short": "Nur Sitzung",
+    "voice_section_title": "Stimme & Lautstärke",
+    "voice_free_preview_short": "Hörprobe ohne Kontingent",
+    "cloud_drive_short": "Google Drive Backup",
+    "cloud_calendar_short": "Google Kalender-Log",
+    "advanced_short": "Erweiterte Modelle",
+    "expand_short": "Öffnen",
+    "collapse_short": "Schließen",
+    "save_short": "Speichern",
+    "valid_short": "Gültig",
+    "reverify_short": "Prüfen",
+    "test_short": "Test"
   },
   "mic_check": {
     "title": "Mikrofon-Check",
@@ -558,5 +572,42 @@
       "generateWrittenTest": "Schrifttest erstellen",
       "liveSession": "Live-Sprachsitzung"
     }
+  },
+  "landing": {
+    "subtitle_short": "Live-Sprachtraining mit Teacher Gemini und interaktive Quizze für tägliches Englischlernen.",
+    "feature_1": "Lektionen sofort per Thema oder Foto erstellen",
+    "feature_2": "Live-Aussprachetraining mit Teacher Gemini",
+    "feature_3": "Schreibquiz & gezielte Wiederholung schwieriger Wörter",
+    "feature_1_short": "Foto & Thema",
+    "feature_2_short": "KI-Live-Sprechen",
+    "feature_3_short": "Quiz & Üben",
+    "step1_title": "1. Mit Cloud-Sync starten",
+    "step1_button": "Mit Google anmelden",
+    "step1_hint": "Empfohlen · Synchronisiert Kalender & Einstellungen",
+    "why_google_link": "Warum Google-Login?",
+    "or_divider": "Oder ohne Login direkt per API-Schlüssel",
+    "step2_title": "2. Gemini API-Schlüssel",
+    "why_key_link": "Warum ein Schlüssel?",
+    "session_short": "Nur diese Sitzung (beim Schließen löschen)",
+    "start_cta": "Jetzt starten",
+    "info_footer_link": "Anleitung & FAQ"
+  },
+  "info_page": {
+    "title": "tutorxyz Anleitung",
+    "back_home": "Zur Startseite",
+    "back_settings": "Zu den Einstellungen",
+    "nav_google": "Warum Google",
+    "nav_key": "Warum API-Schlüssel",
+    "nav_usage": "API-Nutzung",
+    "sec1_title": "1. Warum mit Google anmelden?",
+    "sec1_badge": "Komplett optional · Auch ohne Konto nutzbar",
+    "sec2_title": "2. Warum ein Gemini API-Schlüssel? Ist das kostenlos?",
+    "sec2_reassure": "Kostenloser Tarif ohne Kreditkarte · Schlüssel bleibt lokal oder in Ihrem Drive",
+    "step_badge": "Schritt {{n}}",
+    "step1_title": "Google AI Studio öffnen",
+    "step2_title": "Kostenlosen Schlüssel erstellen",
+    "step3_title": "Einfügen & loslegen",
+    "sec3_title": "3. Wo wird der API-Schlüssel genutzt?",
+    "led_pill": "Gemini-LED oben rechts zeigt Live-Aktivität"
   }
 }

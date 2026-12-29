@@ -380,27 +380,27 @@
     "voices": {
       "Kore": {
         "tag": "선명한 여성",
-        "desc": "또렷하고 자연스러운 표준 음색 (기본)"
+        "desc": "밝고 친근함 (기본)"
       },
       "Aoede": {
         "tag": "부드러운 여성",
-        "desc": "따뜻하고 포근한 이야기 톤"
+        "desc": "따뜻하고 부드러움"
       },
       "Zephyr": {
         "tag": "경쾌한 여성",
-        "desc": "맑고 산뜻한 리듬감"
+        "desc": "경쾌하고 또렷함"
       },
       "Puck": {
         "tag": "활기찬 남성",
-        "desc": "유쾌하고 친근한 인터랙션"
+        "desc": "활기차고 유쾌함"
       },
       "Charon": {
         "tag": "차분한 남성",
-        "desc": "지적이고 안정적인 발음"
+        "desc": "차분하고 명확함"
       },
       "Fenrir": {
         "tag": "묵직한 남성",
-        "desc": "낮고 힘 있는 명확한 톤"
+        "desc": "묵직하고 힘있음"
       }
     },
     "google_optional": {
@@ -418,7 +418,21 @@
       "connect_drive": "Google Drive 연결",
       "connect_calendar": "Google 캘린더 연결"
     },
-    "tier4_title": "고급 Gemini 모델 설정"
+    "tier4_title": "고급 Gemini 모델 설정",
+    "quota_help_link": "무료 한도·사용 안내",
+    "storage_local_short": "이 기기에 기억",
+    "storage_session_short": "이번만 사용",
+    "voice_section_title": "음성 및 볼륨",
+    "voice_free_preview_short": "미리듣기 할당량 0",
+    "cloud_drive_short": "Google Drive 백업",
+    "cloud_calendar_short": "Google 캘린더 기록",
+    "advanced_short": "고급 모델 설정",
+    "expand_short": "펼치기",
+    "collapse_short": "접기",
+    "save_short": "설정 저장",
+    "valid_short": "유효함",
+    "reverify_short": "재확인",
+    "test_short": "테스트"
   },
   "mic_check": {
     "title": "마이크 점검",
@@ -558,5 +572,42 @@
       "generateWrittenTest": "필기 시험 생성",
       "liveSession": "실시간 말하기 세션"
     }
+  },
+  "landing": {
+    "subtitle_short": "Teacher Gemini 실시간 음성과 퀴즈로 아이가 매일 즐겁게 영단어를 말하며 익혀요.",
+    "feature_1": "사진 촬영·주제 선택으로 맞춤 단어장 즉시 생성",
+    "feature_2": "Teacher Gemini 실시간 말하기·발음 교정",
+    "feature_3": "필기 퀴즈＋오답 복습으로 확실한 실력 향상",
+    "feature_1_short": "사진 즉시 생성",
+    "feature_2_short": "AI 실시간 말하기",
+    "feature_3_short": "필기·오답 복습",
+    "step1_title": "1. Google 동기화로 시작",
+    "step1_button": "Google 계정으로 로그인",
+    "step1_hint": "추천 · 학습 캘린더와 설정 자동 동기화",
+    "why_google_link": "왜 Google 로그인인가요?",
+    "or_divider": "또는 로그인 없이 API 키로 바로 시작",
+    "step2_title": "2. Gemini API 키",
+    "why_key_link": "왜 키가 필요한가요?",
+    "session_short": "이번만 사용 (창 닫으면 자동 삭제)",
+    "start_cta": "학습 시작하기",
+    "info_footer_link": "사용 안내 및 FAQ"
+  },
+  "info_page": {
+    "title": "tutorxyz 사용 안내",
+    "back_home": "홈으로",
+    "back_settings": "설정으로",
+    "nav_google": "Google 로그인",
+    "nav_key": "API 키 안내",
+    "nav_usage": "API 사용처",
+    "sec1_title": "1. 왜 Google 로그인이 있나요?",
+    "sec1_badge": "완전 선택 사항 · 로그인 없이도 모든 기능 이용",
+    "sec2_title": "2. 왜 Gemini API 키가 필요한가요? 무료인가요?",
+    "sec2_reassure": "무료 등급은 카드 등록 없이 과금 0원 · 키는 내 기기 또는 개인 Google에만 저장",
+    "step_badge": "{{n}}단계",
+    "step1_title": "Google AI Studio 열기",
+    "step2_title": "무료 API 키 생성",
+    "step3_title": "붙여넣고 바로 시작",
+    "sec3_title": "3. API 키는 어디에 사용되나요?",
+    "led_pill": "우측 상단 Gemini 표시등으로 실시간 호출 확인"
   }
 }

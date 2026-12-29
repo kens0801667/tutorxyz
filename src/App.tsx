@@ -10,6 +10,7 @@ import {
 } from './types';
 import { SetupScreen, SetupDraft } from './components/SetupScreen';
 import { LoginScreen } from './components/LoginScreen';
+import { InfoGuideScreen, InfoGuideSection } from './components/InfoGuideScreen';
 import { VersionBadge } from './components/VersionBadge';
 import { ApiActivityIndicator } from './components/ApiActivityIndicator';
 import type { CalendarSyncStatus } from './components/ReportScreen';
@@ -129,6 +130,10 @@ export default function App() {
     return Boolean(initial.geminiApiKey && initial.geminiApiKey.trim().length > 0);
   });
   const [showApiKeySetup, setShowApiKeySetup] = useState(false);
+  const [infoGuideState, setInfoGuideState] = useState<{
+    section: InfoGuideSection;
+    returnTo: 'login' | 'settings';
+  } | null>(null);
 
   // Optional Google OAuth state (never blocks the core app)
   const [accessToken, setAccessToken] = useState<string | null>(() =>
@@ -880,6 +885,16 @@ export default function App() {
     );
   }
 
+  if (infoGuideState) {
+    return (
+      <InfoGuideScreen
+        initialSection={infoGuideState.section}
+        returnTo={infoGuideState.returnTo}
+        onBack={() => setInfoGuideState(null)}
+      />
+    );
+  }
+
   // First-time onboarding (or after logging out): API Key is required, Google Sign-In is optional
   if (!isEnteredApp) {
     return (
@@ -889,6 +904,7 @@ export default function App() {
         initialApiKey={appConfig.apiKeyStorageMode === 'session' ? '' : appConfig.geminiApiKey}
         initialStorageMode={appConfig.apiKeyStorageMode || 'local'}
         onStartWithApiKey={handleStartWithApiKey}
+        onOpenInfoGuide={(section) => setInfoGuideState({ section, returnTo: 'login' })}
         onRestoreFromGoogle={() => {
           trackAuthEvent('attempt');
           triggerGoogleAuth('drive', { type: 'restore_drive' });
@@ -906,6 +922,7 @@ export default function App() {
             initialConfig={appConfig}
             onCancel={() => setShowApiKeySetup(false)}
             onClearApiKey={handleClearApiKey}
+            onOpenInfoGuide={(section) => setInfoGuideState({ section, returnTo: 'settings' })}
             googleState={{
               isConnected: Boolean(accessToken),
               hasDriveScope,
@@ -951,7 +968,7 @@ export default function App() {
                 <span className="font-display font-extrabold text-lg text-[#1B1B24] tracking-tight">
                   {t('login.title')}
                 </span>
-                <span className="hidden xl:inline text-xs font-medium text-[#464555]">
+                <span className="hidden 2xl:inline text-xs font-medium text-[#464555]">
                   · {t('login.subtitle')}
                 </span>
               </div>
