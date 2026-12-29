@@ -2,6 +2,34 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.3.0](https://github.com/kens0801667/tutorxyz/compare/v1.2.0...v1.3.0) (2026-12-29)
+
+
+### Features
+
+* add GA4 visitor background and learning funnel analytics ([810db87](https://github.com/kens0801667/tutorxyz/commit/810db8735322fc355c6ac61bd80fe17843d5a4f8))
+* auto-select Gemini models, improve live English spelling test, auto versioning, and UX optimizations ([acbdf57](https://github.com/kens0801667/tutorxyz/commit/acbdf57e2bcc8734e1b523b4763c8610425c1448))
+* enforce full spelling verification in Live speaking and surface clear API quota UX ([61a8dfb](https://github.com/kens0801667/tutorxyz/commit/61a8dfb0f44107060f07d01a8e0e8bd3f2dd7350))
+* **live:** replace LLM self-grading with blind-live deterministic grader ([6387273](https://github.com/kens0801667/tutorxyz/commit/63872736e96f3ceeb7bf74d3281ed1492090e6e6))
+* make Google auth optional, add API LED, voice selector, and unified TTS ([f0d45d7](https://github.com/kens0801667/tutorxyz/commit/f0d45d775aecafe0df8916cfe1cc788093ab8f28))
+* **ui:** redesign web app with Warm Tactile EdTech system for kids and parents ([3230f4e](https://github.com/kens0801667/tutorxyz/commit/3230f4e9fb77afbd576c7b35cf5115cebd94d693))
+* **ui:** streamline landing and settings, add dedicated info guide page ([732d55c](https://github.com/kens0801667/tutorxyz/commit/732d55cc961a0ffce4b7c51b25ee46aa81d84e02))
+
+
+### Bug Fixes
+
+* eliminate flashcard audio pop, guard live test completion, cue in native language only, and remove English UI option ([ed52939](https://github.com/kens0801667/tutorxyz/commit/ed529398b2ec811adbe4a51bf9ff360076db83d7))
+* enforce LCS letter-coverage spelling guardrail and fast fallback ordering ([748e0aa](https://github.com/kens0801667/tutorxyz/commit/748e0aa387cd7b57bce2c47612a63c797541a4fb))
+* exclude image models from auto selection and harden standard model fallback ([399cea7](https://github.com/kens0801667/tutorxyz/commit/399cea747a75556f061561b1cb2b6dec2322c1e3))
+* exclude image models from auto selection and prevent vocabulary generation hangs ([97314db](https://github.com/kens0801667/tutorxyz/commit/97314dbc1c2d3076cebf5b1b427988dfe40c5608))
+* harden Gemini Live multi-language flow, OAuth feedback, legal pages, and UI/UX edge cases ([9968210](https://github.com/kens0801667/tutorxyz/commit/99682100f715471fcf06cdc1225ed3c240b1499a))
+* **i18n:** localize login preview card meaning across all 7 languages ([d581dd4](https://github.com/kens0801667/tutorxyz/commit/d581dd44dc175db266fd92c916ead01486c59a85))
+* improve calendar 403 error handling, Gemini live prompt, and settings form UX ([e1ae753](https://github.com/kens0801667/tutorxyz/commit/e1ae75375a2dd9f2374da8d2aa5ef43c798d664b))
+* **live:** enforce complete spelling anti-leak guardrails and prevent closing audio cutoff ([5dad00c](https://github.com/kens0801667/tutorxyz/commit/5dad00cc7c6c995c559bc6f8e5da4f9d4d1114b5))
+* prefer response.text for thinking models and add quota/API key error alerts ([c16d52c](https://github.com/kens0801667/tutorxyz/commit/c16d52c0c2893b2161357e3685a729e5f9811d1b))
+* resolve Gemini Live microphone input not being heard during speaking tests ([9d9b6f6](https://github.com/kens0801667/tutorxyz/commit/9d9b6f6265056364a91c9d5f30f1837db55aaa50))
+* synchronize Gemini Live speaking progress with just-in-time single-word dispatch ([90a6b77](https://github.com/kens0801667/tutorxyz/commit/90a6b7753fbdd205944ea1ef74235d644f555455))
+
 ## [1.2.0](https://github.com/kens0801667/tutorxyz/compare/v1.1.0...v1.2.0) (2026-04-02)
 
 
