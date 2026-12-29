@@ -1,7 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   BookOpen,
-  LogIn,
   Globe,
   Loader2,
   AlertCircle,
@@ -15,6 +14,7 @@ import {
   Camera,
   PenTool,
   HelpCircle,
+  Check,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ApiKeyStorageMode } from '../types';
@@ -26,20 +26,22 @@ import type { InfoGuideSection } from './InfoGuideScreen';
 
 interface Props {
   onStartWithApiKey: (apiKey: string, storageMode: ApiKeyStorageMode) => Promise<void> | void;
-  onRestoreFromGoogle: () => void;
+  onStartWithGoogleSync: (optionalApiKey: string) => void;
   onOpenInfoGuide?: (section: InfoGuideSection) => void;
   isLoggingIn?: boolean;
   loginError?: string | null;
+  googleFallbackToken?: number;
   initialApiKey?: string;
   initialStorageMode?: ApiKeyStorageMode;
 }
 
 export function LoginScreen({
   onStartWithApiKey,
-  onRestoreFromGoogle,
+  onStartWithGoogleSync,
   onOpenInfoGuide,
   isLoggingIn = false,
   loginError = null,
+  googleFallbackToken = 0,
   initialApiKey = '',
   initialStorageMode = 'local',
 }: Props) {
@@ -47,8 +49,16 @@ export function LoginScreen({
   const [apiKey, setApiKey] = useState(initialApiKey);
   const [showApiKey, setShowApiKey] = useState(false);
   const [sessionOnly, setSessionOnly] = useState(initialStorageMode === 'session');
+  const [syncGoogle, setSyncGoogle] = useState(initialStorageMode !== 'session');
   const [isValidating, setIsValidating] = useState(false);
   const [validationError, setValidationError] = useState<ClassifiedGeminiError | null>(null);
+
+  // Automatically uncheck Google Sync when OAuth popup is cancelled / closed / blocked
+  useEffect(() => {
+    if (googleFallbackToken > 0) {
+      setSyncGoogle(false);
+    }
+  }, [googleFallbackToken]);
 
   const languages = [
     { code: 'zh-Hant', name: '繁體中文' },
@@ -70,10 +80,32 @@ export function LoginScreen({
     trackLanguageChange(newLang, 'login');
   };
 
-  const handleContinue = async () => {
-    const trimmed = apiKey.trim();
-    if (!trimmed || isValidating) return;
+  const handleToggleSyncGoogle = (checked: boolean) => {
+    setSyncGoogle(checked);
+    if (checked) {
+      setSessionOnly(false);
+    }
+  };
 
+  const handleToggleSessionOnly = (checked: boolean) => {
+    setSessionOnly(checked);
+    if (checked) {
+      setSyncGoogle(false);
+    }
+  };
+
+  const handlePrimaryAction = async () => {
+    const trimmed = apiKey.trim();
+
+    if (syncGoogle) {
+      if (isLoggingIn || isValidating) return;
+      setValidationError(null);
+      // Must be called synchronously inside user click handler so browser popup blockers allow OAuth
+      onStartWithGoogleSync(trimmed);
+      return;
+    }
+
+    if (!trimmed || isValidating) return;
     setValidationError(null);
     setIsValidating(true);
     try {
@@ -93,6 +125,8 @@ export function LoginScreen({
       setIsValidating(false);
     }
   };
+
+  const isPrimaryDisabled = syncGoogle ? isLoggingIn || isValidating : !apiKey.trim() || isValidating;
 
   const features = [
     {
@@ -153,10 +187,10 @@ export function LoginScreen({
         </div>
       </header>
 
-      {/* Main Content: Single-Viewport Focused Feature Showcase + Guided Start Card */}
+      {/* Main Content: Single-Viewport Feature Showcase + Unified-CTA Start Card (V5 Option A) */}
       <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10 flex items-center">
         <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 items-center">
-          {/* Left Column: App Feature Value Prop + Compact Flashcard Preview */}
+          {/* Left Column: App Feature Showcase */}
           <section className="lg:col-span-6 space-y-5 text-left">
             <div className="space-y-3">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F2EFFF] text-[#3525CD] text-xs font-bold border border-[#DFD8FF]">
@@ -197,7 +231,7 @@ export function LoginScreen({
               ))}
             </ul>
 
-            {/* Desktop: Clean Compact Teacher Gemini Flashcard Preview */}
+            {/* Desktop: Compact Teacher Gemini Preview */}
             <div className="hidden lg:block card-edtech rounded-3xl p-4 bg-gradient-to-br from-[#F7F4FF] via-white to-[#FCF8FF]">
               <div className="bg-white rounded-2xl border border-[#E3E0F4] p-4 flex items-center justify-between gap-4">
                 <div className="flex items-center gap-3.5 min-w-0">
@@ -227,74 +261,18 @@ export function LoginScreen({
             </div>
           </section>
 
-          {/* Right Column: Guided Start Card (Step 1 Google Sync -> Divider -> Step 2 Direct API Key) */}
+          {/* Right Column: V5 Option A — Single Primary CTA + Default-Checked Google Sync Toggle */}
           <section className="lg:col-span-6">
-            <div className="card-edtech rounded-3xl p-5 sm:p-7 space-y-5">
-              {/* Path 1: Gently Guided Google Sign-In First */}
-              <div className="space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="font-display font-bold text-sm sm:text-base text-[#1B1B24]">
-                    {t('landing.step1_title')}
-                  </h2>
-                  {onOpenInfoGuide && (
-                    <button
-                      type="button"
-                      data-testid="why-google-link"
-                      onClick={() => onOpenInfoGuide('google')}
-                      className="inline-flex items-center gap-1 text-xs font-bold text-[#3525CD] hover:underline cursor-pointer"
-                    >
-                      <HelpCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span>{t('landing.why_google_link')}</span>
-                    </button>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  data-testid="google-restore-btn"
-                  onClick={onRestoreFromGoogle}
-                  disabled={isLoggingIn}
-                  className="btn-tactile-soft-indigo w-full py-3.5 px-5 rounded-2xl font-bold text-sm sm:text-base inline-flex items-center justify-center gap-2.5 disabled:opacity-60 cursor-pointer"
-                >
-                  {isLoggingIn ? (
-                    <Loader2 className="w-5 h-5 animate-spin shrink-0" />
-                  ) : (
-                    <LogIn className="w-5 h-5 shrink-0" />
-                  )}
-                  <span>{isLoggingIn ? t('login.logging_in') : t('landing.step1_button')}</span>
-                </button>
-
-                <p className="text-center text-xs font-medium text-[#464555]">{t('landing.step1_hint')}</p>
-
-                {loginError && (
-                  <div
-                    role="alert"
-                    className="flex items-start gap-2.5 text-left px-3.5 py-2.5 rounded-xl bg-[#FFF4EC] border border-[#FFD7B8] text-[#6E3900] text-xs sm:text-sm font-medium"
-                  >
-                    <AlertCircle className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
-                    <span>{loginError}</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Clean Divider */}
-              <div className="relative flex items-center py-0.5">
-                <div className="flex-1 border-t border-[#E3E0F4]" />
-                <span className="px-3 text-xs font-semibold text-[#646278] text-center">
-                  {t('landing.or_divider')}
-                </span>
-                <div className="flex-1 border-t border-[#E3E0F4]" />
-              </div>
-
-              {/* Path 2: Local-First Direct API Key */}
-              <div className="space-y-3">
+            <div className="card-edtech rounded-3xl p-5 sm:p-7 space-y-4">
+              {/* 1. Gemini API Key Input */}
+              <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label
                     htmlFor="onboarding-api-key"
                     className="font-display font-bold text-sm sm:text-base text-[#1B1B24] flex items-center gap-1.5"
                   >
                     <Key className="w-4 h-4 text-[#3525CD] shrink-0" />
-                    <span>{t('landing.step2_title')}</span>
+                    <span>{t('settings.api_key_title')}</span>
                   </label>
                   {onOpenInfoGuide && (
                     <button
@@ -319,9 +297,9 @@ export function LoginScreen({
                       if (validationError) setValidationError(null);
                     }}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' && apiKey.trim() && !isValidating) {
+                      if (e.key === 'Enter' && !isPrimaryDisabled) {
                         e.preventDefault();
-                        void handleContinue();
+                        void handlePrimaryAction();
                       }
                     }}
                     placeholder={t('settings.api_key_placeholder')}
@@ -339,41 +317,130 @@ export function LoginScreen({
                   </button>
                 </div>
 
-                <label className="inline-flex items-center gap-2 cursor-pointer select-none text-xs sm:text-sm text-[#464555] font-medium">
-                  <input
-                    type="checkbox"
-                    data-testid="onboarding-session-only"
-                    checked={sessionOnly}
-                    onChange={(e) => setSessionOnly(e.target.checked)}
-                    className="w-4 h-4 rounded accent-[#3525CD] cursor-pointer shrink-0"
-                  />
-                  <span>{t('landing.session_short')}</span>
-                </label>
-
-                {validationError && (
-                  <ApiErrorBanner error={validationError} onDismiss={() => setValidationError(null)} compact />
+                {syncGoogle && (
+                  <p className="text-xs text-[#646278] font-medium pl-1">{t('landing.key_optional_drive_hint')}</p>
                 )}
-
-                <button
-                  type="button"
-                  data-testid="onboarding-start-btn"
-                  onClick={handleContinue}
-                  disabled={!apiKey.trim() || isValidating}
-                  className="btn-tactile-primary w-full py-3.5 px-6 rounded-2xl font-bold text-base sm:text-lg disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  {isValidating ? (
-                    <>
-                      <Loader2 className="w-5 h-5 animate-spin shrink-0" />
-                      <span>{t('onboarding.verifying_key')}</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>{t('landing.start_cta')}</span>
-                      <ArrowRight className="w-5 h-5 shrink-0" />
-                    </>
-                  )}
-                </button>
               </div>
+
+              {/* 2. Highlighted Default-Checked Google Sync Option Card */}
+              <div
+                className={`rounded-2xl border-2 p-3.5 sm:p-4 transition-all ${
+                  syncGoogle
+                    ? 'border-[#4F46E5] bg-[#F5F2FF] shadow-xs'
+                    : 'border-[#E3E0F4] bg-[#FCF8FF] hover:border-[#C7C4D8]'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <label className="flex items-start gap-3 cursor-pointer flex-1 min-w-0 select-none">
+                    <span
+                      className={`mt-0.5 w-5 h-5 rounded-full flex items-center justify-center border-2 transition-colors shrink-0 ${
+                        syncGoogle
+                          ? 'bg-[#3525CD] border-[#3525CD] text-white'
+                          : 'bg-white border-[#C7C4D8] text-transparent'
+                      }`}
+                    >
+                      <Check className="w-3.5 h-3.5 stroke-[3]" />
+                    </span>
+                    <input
+                      type="checkbox"
+                      data-testid="sync-google-checkbox"
+                      checked={syncGoogle}
+                      onChange={(e) => handleToggleSyncGoogle(e.target.checked)}
+                      className="sr-only"
+                    />
+                    <span className="min-w-0 space-y-0.5">
+                      <span
+                        className={`block font-display font-bold text-sm sm:text-base ${
+                          syncGoogle ? 'text-[#3525CD]' : 'text-[#1B1B24]'
+                        }`}
+                      >
+                        {t('landing.sync_google_title')}
+                      </span>
+                      <span className="block text-xs text-[#464555] leading-snug">
+                        {t('landing.sync_google_desc')}
+                      </span>
+                    </span>
+                  </label>
+
+                  {onOpenInfoGuide && (
+                    <button
+                      type="button"
+                      data-testid="why-google-link"
+                      onClick={() => onOpenInfoGuide('google')}
+                      className="hidden sm:inline-flex items-center gap-1 text-xs font-bold text-[#3525CD] hover:underline shrink-0 pt-0.5 cursor-pointer"
+                    >
+                      <HelpCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t('landing.why_google_link')}</span>
+                    </button>
+                  )}
+                </div>
+
+                {onOpenInfoGuide && (
+                  <div className="sm:hidden pl-8 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => onOpenInfoGuide('google')}
+                      className="inline-flex items-center gap-1 text-xs font-bold text-[#3525CD] hover:underline cursor-pointer"
+                    >
+                      <HelpCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t('landing.why_google_link')}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* 3. Subtle Secondary Session-Only Checkbox */}
+              <label className="inline-flex items-center gap-2 cursor-pointer select-none text-xs sm:text-sm text-[#464555] font-medium pl-1">
+                <input
+                  type="checkbox"
+                  data-testid="onboarding-session-only"
+                  checked={sessionOnly}
+                  onChange={(e) => handleToggleSessionOnly(e.target.checked)}
+                  className="w-4 h-4 rounded accent-[#3525CD] cursor-pointer shrink-0"
+                />
+                <span>{t('landing.session_short')}</span>
+              </label>
+
+              {/* Inline Fallback / Validation Feedback */}
+              {loginError && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2.5 text-left px-3.5 py-2.5 rounded-xl bg-[#FFF4EC] border border-[#FFD7B8] text-[#6E3900] text-xs sm:text-sm font-medium leading-relaxed"
+                >
+                  <AlertCircle className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
+                  <span>{loginError}</span>
+                </div>
+              )}
+
+              {validationError && (
+                <ApiErrorBanner error={validationError} onDismiss={() => setValidationError(null)} compact />
+              )}
+
+              {/* 4. ONE Single Primary Tactile CTA (dynamically reflects Google sync checkbox) */}
+              <button
+                type="button"
+                data-testid="onboarding-start-btn"
+                onClick={handlePrimaryAction}
+                disabled={isPrimaryDisabled}
+                className="btn-tactile-primary w-full py-4 px-6 rounded-2xl font-bold text-base sm:text-lg disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {isLoggingIn ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                    <span>{t('login.logging_in')}</span>
+                  </>
+                ) : isValidating ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                    <span>{t('onboarding.verifying_key')}</span>
+                  </>
+                ) : (
+                  <>
+                    <span>{syncGoogle ? t('landing.cta_with_google') : t('landing.cta_without_google')}</span>
+                    <ArrowRight className="w-5 h-5 shrink-0" />
+                  </>
+                )}
+              </button>
             </div>
           </section>
         </div>

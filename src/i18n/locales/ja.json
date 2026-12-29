@@ -597,7 +597,13 @@
     "why_key_link": "なぜキーが必要？",
     "session_short": "今回のみ使用（タブを閉じると消去）",
     "start_cta": "学習を始める",
-    "info_footer_link": "使い方・よくある質問"
+    "info_footer_link": "使い方・よくある質問",
+    "key_optional_drive_hint": "Google Drive にバックアップ済みなら空欄でOK",
+    "sync_google_title": "Google アカウントを同期",
+    "sync_google_desc": "設定を自動復元し学習カレンダーに記録",
+    "cta_with_google": "Google ログインして始める",
+    "cta_without_google": "ログインせずに始める",
+    "google_fallback_notice": "Google ログインをキャンセルしたため、ログインなしモードに切り替えました。このまま開始できます。"
   },
   "info_page": {
     "title": "tutorxyz ガイド",

@@ -698,11 +698,11 @@ async function main() {
     await cdp.waitFor('#onboarding-api-key', 10000);
     await sleep(600);
 
-    // E2E-01: Landing loads + a11y + version.json polling + footer links
+    // E2E-01: Landing loads + a11y + version.json polling + footer links + V5 Option A default-checked Google sync
     const landingInfo = await cdp.eval(`(() => {
       const select = document.querySelector('#language-selector');
       const apiInput = document.querySelector('#onboarding-api-key');
-      const googleBtn = document.querySelector('[data-testid="google-restore-btn"]');
+      const syncCheckbox = document.querySelector('[data-testid="sync-google-checkbox"]');
       const startBtn = document.querySelector('[data-testid="onboarding-start-btn"]');
       const privacyLink = document.querySelector('footer a[href="/privacy.html"]');
       const termsLink = document.querySelector('footer a[href="/terms.html"]');
@@ -712,19 +712,21 @@ async function main() {
         title: document.title,
         hasSelect: Boolean(select && select.getAttribute('aria-label')),
         hasApiInput: Boolean(apiInput),
-        googleBtnType: googleBtn?.getAttribute('type') || '',
-        startInitiallyDisabled: Boolean(startBtn?.disabled),
+        syncGoogleDefaultChecked: Boolean(syncCheckbox?.checked),
+        startBtnType: startBtn?.getAttribute('type') || '',
+        startEnabledWithGoogleSync: Boolean(startBtn && !startBtn.disabled),
         hasFooterLinks: Boolean(privacyLink && termsLink && mailLink),
         overflow: window.__e2e.hasHorizontalOverflow(),
       };
     })()`);
     assertCheck(
       'E2E-01',
-      'Landing loads with API key form, Google button, footer links, /version.json OK & zero overflow',
+      'Landing loads with API key form, default-checked Google sync, unified CTA, footer links, /version.json OK & zero overflow',
       landingInfo.hasSelect &&
         landingInfo.hasApiInput &&
-        landingInfo.googleBtnType === 'button' &&
-        landingInfo.startInitiallyDisabled &&
+        landingInfo.syncGoogleDefaultChecked &&
+        landingInfo.startBtnType === 'button' &&
+        landingInfo.startEnabledWithGoogleSync &&
         landingInfo.hasFooterLinks &&
         !landingInfo.overflow &&
         versionRequests.length >= 1 &&
@@ -808,15 +810,21 @@ async function main() {
       JSON.stringify(infoGuideRes)
     );
 
-    // E2E-04: Optional Google Restore button displays inline alert feedback when OAuth popup blocked
-    await cdp.eval(`window.__e2e.click('[data-testid="google-restore-btn"]')`);
+    // E2E-04: Unified CTA with default-checked Google sync shows inline alert & auto-unchecks Google sync when OAuth popup blocked
+    await cdp.eval(`window.__e2e.click('[data-testid="onboarding-start-btn"]')`);
     await sleep(3000);
-    const googleAlertText = await cdp.eval(`document.querySelector('[role="alert"]')?.textContent?.trim() || ''`);
+    const googleFallbackRes = await cdp.eval(`(() => ({
+      alertText: document.querySelector('[role="alert"]')?.textContent?.trim() || '',
+      syncStillChecked: Boolean(document.querySelector('[data-testid="sync-google-checkbox"]')?.checked),
+      startDisabledWithoutKey: Boolean(document.querySelector('[data-testid="onboarding-start-btn"]')?.disabled),
+    }))()`);
     assertCheck(
       'E2E-04',
-      'Optional Google Restore button shows inline [role="alert"] feedback when OAuth popup cannot open',
-      googleAlertText.length > 0,
-      googleAlertText || 'No alert displayed'
+      'Unified CTA shows inline [role="alert"] & auto-unchecks Google sync when OAuth popup cannot open',
+      googleFallbackRes.alertText.length > 0 &&
+        !googleFallbackRes.syncStillChecked &&
+        googleFallbackRes.startDisabledWithoutKey,
+      JSON.stringify(googleFallbackRes)
     );
 
     // E2E-05: API key eye toggle, session checkbox, invalid key shows ApiErrorBanner & dismiss works
@@ -1794,8 +1802,13 @@ async function main() {
       JSON.stringify({ loggedOutToLogin, mobileLandingOverflow, ...loggedOutState, stayedOnLoginAfterReload })
     );
 
-    // E2E-29: Re-enter -> Settings -> Clear Local API Key scrubs storage & returns to empty LoginScreen;
+    // E2E-29: Re-enter (unchecking Google sync for local mode) -> Settings -> Clear Local API Key scrubs storage & returns to empty LoginScreen;
     //         also verify session-only mode login & logout scrubs session key
+    await cdp.eval(`(() => {
+      const syncCb = document.querySelector('[data-testid="sync-google-checkbox"]');
+      if (syncCb && syncCb.checked) syncCb.click();
+    })()`);
+    await sleep(100);
     await cdp.eval(`window.__e2e.click('[data-testid="onboarding-start-btn"]')`);
     await cdp.waitFor('[data-testid="header-settings-btn"]', 6000);
     await cdp.eval(`window.__e2e.click('[data-testid="header-settings-btn"]')`);

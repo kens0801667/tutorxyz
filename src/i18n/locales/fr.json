@@ -597,7 +597,13 @@
     "why_key_link": "Pourquoi une clé ?",
     "session_short": "Cette session uniquement (effacée en quittant)",
     "start_cta": "Commencer",
-    "info_footer_link": "Guide et FAQ"
+    "info_footer_link": "Guide et FAQ",
+    "key_optional_drive_hint": "Laissez vide si déjà sauvegardé sur Google Drive",
+    "sync_google_title": "Synchroniser le compte Google",
+    "sync_google_desc": "Restaure vos réglages et enregistre dans Agenda",
+    "cta_with_google": "Connexion Google et commencer",
+    "cta_without_google": "Commencer sans compte",
+    "google_fallback_notice": "Connexion Google annulée : bascule automatique en mode sans compte pour démarrer directement."
   },
   "info_page": {
     "title": "Guide tutorxyz",

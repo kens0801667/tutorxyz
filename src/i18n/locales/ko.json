@@ -597,7 +597,13 @@
     "why_key_link": "왜 키가 필요한가요?",
     "session_short": "이번만 사용 (창 닫으면 자동 삭제)",
     "start_cta": "학습 시작하기",
-    "info_footer_link": "사용 안내 및 FAQ"
+    "info_footer_link": "사용 안내 및 FAQ",
+    "key_optional_drive_hint": "Google Drive에 백업이 있으면 비워 두셔도 돼요",
+    "sync_google_title": "Google 계정 동기화",
+    "sync_google_desc": "백업 자동 불러오기 및 학습 캘린더 기록",
+    "cta_with_google": "Google 로그인하고 시작하기",
+    "cta_without_google": "로그인 없이 시작하기",
+    "google_fallback_notice": "Google 로그인이 완료되지 않아 로그인 없이 시작 모드로 자동 전환했습니다."
   },
   "info_page": {
     "title": "tutorxyz 사용 안내",

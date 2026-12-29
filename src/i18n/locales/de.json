@@ -597,7 +597,13 @@
     "why_key_link": "Warum ein Schlüssel?",
     "session_short": "Nur diese Sitzung (beim Schließen löschen)",
     "start_cta": "Jetzt starten",
-    "info_footer_link": "Anleitung & FAQ"
+    "info_footer_link": "Anleitung & FAQ",
+    "key_optional_drive_hint": "Leer lassen, falls bereits in Google Drive gesichert",
+    "sync_google_title": "Google-Konto synchronisieren",
+    "sync_google_desc": "Backup laden & Lernfortschritt im Kalender sichern",
+    "cta_with_google": "Mit Google anmelden & starten",
+    "cta_without_google": "Ohne Login starten",
+    "google_fallback_notice": "Google-Anmeldung abgebrochen — automatisch auf Modus ohne Login umgestellt."
   },
   "info_page": {
     "title": "tutorxyz Anleitung",

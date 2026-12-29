@@ -597,7 +597,13 @@
     "why_key_link": "¿Por qué necesito una clave?",
     "session_short": "Solo esta sesión (se borra al cerrar)",
     "start_cta": "Comenzar a aprender",
-    "info_footer_link": "Guía y preguntas frecuentes"
+    "info_footer_link": "Guía y preguntas frecuentes",
+    "key_optional_drive_hint": "Déjalo vacío si ya tienes respaldo en Google Drive",
+    "sync_google_title": "Sincronizar cuenta de Google",
+    "sync_google_desc": "Restaura respaldo y guarda tu progreso en Calendar",
+    "cta_with_google": "Iniciar con Google y empezar",
+    "cta_without_google": "Empezar sin iniciar sesión",
+    "google_fallback_notice": "Se canceló el inicio con Google y cambiamos al modo sin cuenta. Puedes continuar directamente."
   },
   "info_page": {
     "title": "Guía de tutorxyz",

@@ -31,6 +31,7 @@ import {
   setGeminiModel,
   setGeminiLiveModel,
   resolveBestModels,
+  validateGeminiApiKey,
   generateVocabulary,
   extractWordsFromImage,
   extractWordsFromText,
@@ -103,6 +104,7 @@ interface PendingCalendarPayload {
 
 type PendingGoogleAction =
   | null
+  | { type: 'start_with_google' }
   | { type: 'restore_drive' }
   | { type: 'enable_drive' }
   | { type: 'enable_calendar' }
@@ -145,6 +147,7 @@ export default function App() {
   );
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [googleFallbackToken, setGoogleFallbackToken] = useState(0);
   const [isSyncingDrive, setIsSyncingDrive] = useState(false);
 
   const [calendarSyncStatus, setCalendarSyncStatus] = useState<CalendarSyncStatus>('idle');
@@ -183,6 +186,7 @@ export default function App() {
 
   const pendingCalendarPayloadRef = useRef<PendingCalendarPayload | null>(null);
   const pendingGoogleActionRef = useRef<PendingGoogleAction>(null);
+  const pendingOnboardingApiKeyRef = useRef<string>('');
   const generationAbortRef = useRef<AbortController | null>(null);
   const oauthStateRef = useRef<string>(
     typeof crypto !== 'undefined' && crypto.randomUUID
@@ -329,7 +333,7 @@ export default function App() {
     }
   };
 
-  const restoreConfigFromDrive = async (token: string) => {
+  const restoreConfigFromDrive = async (token: string, enableCalendar = false) => {
     setIsSyncingDrive(true);
     setLoginError(null);
     try {
@@ -340,6 +344,7 @@ export default function App() {
           ...remote,
           volume: appConfig.volume ?? 100,
           googleDriveSyncEnabled: true,
+          googleCalendarSyncEnabled: enableCalendar || Boolean(remote.googleCalendarSyncEnabled),
         });
         try {
           sessionStorage.removeItem(LOGGED_OUT_FLAG_KEY);
@@ -355,6 +360,53 @@ export default function App() {
         setAccessToken(null);
       }
       setLoginError(t('onboarding.drive_restore_failed'));
+    } finally {
+      setIsSyncingDrive(false);
+    }
+  };
+
+  const completeStartWithGoogleAndKey = async (
+    token: string,
+    typedKey: string,
+    driveGranted: boolean,
+    calendarGranted: boolean
+  ) => {
+    setIsSyncingDrive(true);
+    setLoginError(null);
+    try {
+      const validation = await validateGeminiApiKey(typedKey);
+      if (!validation.valid) {
+        setLoginError(t('api_status.errors.invalid_api_key.desc'));
+        return;
+      }
+      const nextConfig = saveLocalConfig({
+        ...appConfig,
+        geminiApiKey: typedKey,
+        apiKeyStorageMode: 'local',
+        googleDriveSyncEnabled: driveGranted,
+        googleCalendarSyncEnabled: calendarGranted,
+      });
+      setGeminiApiKey(nextConfig.geminiApiKey);
+      const standardPref = nextConfig.geminiModel || AUTO_MODEL;
+      const livePref = nextConfig.geminiLiveModel || AUTO_MODEL;
+      setGeminiModel(standardPref);
+      setGeminiLiveModel(livePref);
+      const resolved = await resolveBestModels(nextConfig.geminiApiKey, standardPref, livePref);
+      if (driveGranted) {
+        saveConfigToDrive(token, nextConfig).catch(() => {});
+      }
+      try {
+        sessionStorage.removeItem(LOGGED_OUT_FLAG_KEY);
+      } catch {}
+      setAppConfig(nextConfig);
+      setIsSessionActive(true);
+      setShowApiKeySetup(false);
+      trackConfigSaved({
+        teacherStyle: nextConfig.teacherStyle,
+        geminiModel: resolved.standard,
+        geminiLiveModel: resolved.live,
+        volume: nextConfig.volume,
+      });
     } finally {
       setIsSyncingDrive(false);
     }
@@ -395,7 +447,19 @@ export default function App() {
     const pending = pendingGoogleActionRef.current;
     pendingGoogleActionRef.current = null;
 
-    if (pending?.type === 'restore_drive') {
+    if (pending?.type === 'start_with_google') {
+      const typedKey = pendingOnboardingApiKeyRef.current.trim();
+      pendingOnboardingApiKeyRef.current = '';
+      const driveGranted = hasScope(mergedScopes, DRIVE_SCOPE);
+      const calendarGranted =
+        hasScope(mergedScopes, 'https://www.googleapis.com/auth/calendar') &&
+        hasScope(mergedScopes, 'https://www.googleapis.com/auth/calendar.events');
+      if (typedKey) {
+        void completeStartWithGoogleAndKey(response.access_token, typedKey, driveGranted, calendarGranted);
+      } else {
+        void restoreConfigFromDrive(response.access_token, calendarGranted);
+      }
+    } else if (pending?.type === 'restore_drive') {
       void restoreConfigFromDrive(response.access_token);
     } else if (pending?.type === 'enable_drive') {
       const updated = saveLocalConfig({ ...appConfig, googleDriveSyncEnabled: true });
@@ -413,32 +477,42 @@ export default function App() {
     }
   };
 
+  const triggerOnboardingGoogleFallback = (defaultErrorKey: string) => {
+    const wasStartWithGoogle = pendingGoogleActionRef.current?.type === 'start_with_google';
+    pendingGoogleActionRef.current = null;
+    pendingOnboardingApiKeyRef.current = '';
+    if (wasStartWithGoogle) {
+      setGoogleFallbackToken((n) => n + 1);
+      setLoginError(t('landing.google_fallback_notice'));
+    } else {
+      setLoginError(t(defaultErrorKey));
+    }
+  };
+
   const handleOAuthError = () => {
     clearLoginPopupGuard();
     setIsLoggingIn(false);
-    pendingGoogleActionRef.current = null;
     sessionStorage.removeItem('oauth_state');
     trackAuthEvent('error', { reason: 'oauth_error' });
-    setLoginError(t('login.login_failed'));
+    triggerOnboardingGoogleFallback('login.login_failed');
   };
 
   const handleNonOAuthError = (err: any) => {
     clearLoginPopupGuard();
     setIsLoggingIn(false);
-    pendingGoogleActionRef.current = null;
     sessionStorage.removeItem('oauth_state');
     const errorType = err?.type || 'non_oauth_error';
     trackAuthEvent('error', { reason: errorType });
     if (errorType === 'popup_failed_to_open') {
-      setLoginError(t('login.popup_blocked'));
+      triggerOnboardingGoogleFallback('login.popup_blocked');
     } else if (errorType === 'popup_closed') {
-      setLoginError(t('login.popup_closed'));
+      triggerOnboardingGoogleFallback('login.popup_closed');
     } else {
-      setLoginError(t('login.login_failed'));
+      triggerOnboardingGoogleFallback('login.login_failed');
     }
   };
 
-  // Independent incremental OAuth clients: Drive vs Calendar requested separately!
+  // Independent incremental OAuth clients: Drive, Calendar, or Unified Sync!
   const loginDriveOnly = useGoogleLogin({
     onSuccess: handleOAuthSuccess,
     onError: handleOAuthError,
@@ -457,7 +531,16 @@ export default function App() {
     state: oauthStateRef.current,
   });
 
-  const triggerGoogleAuth = (scopeType: 'drive' | 'calendar', action: PendingGoogleAction) => {
+  const loginGoogleSync = useGoogleLogin({
+    onSuccess: handleOAuthSuccess,
+    onError: handleOAuthError,
+    onNonOAuthError: handleNonOAuthError,
+    scope: `${DRIVE_SCOPE} ${CALENDAR_SCOPES}`,
+    include_granted_scopes: true,
+    state: oauthStateRef.current,
+  });
+
+  const triggerGoogleAuth = (scopeType: 'drive' | 'calendar' | 'both', action: PendingGoogleAction) => {
     setLoginError(null);
     pendingGoogleActionRef.current = action;
     sessionStorage.setItem('oauth_state', oauthStateRef.current);
@@ -465,8 +548,7 @@ export default function App() {
     const gisReady = Boolean((window as any).google?.accounts?.oauth2);
     if (!gisReady) {
       trackAuthEvent('error', { reason: 'gis_unavailable' });
-      pendingGoogleActionRef.current = null;
-      setLoginError(t('login.popup_blocked'));
+      triggerOnboardingGoogleFallback('login.popup_blocked');
       return;
     }
 
@@ -482,22 +564,22 @@ export default function App() {
     loginPopupGuardRef.current.timer = setTimeout(() => {
       clearLoginPopupGuard();
       setIsLoggingIn(false);
-      pendingGoogleActionRef.current = null;
-      setLoginError(t('login.popup_blocked'));
       trackAuthEvent('error', { reason: 'popup_no_response' });
+      triggerOnboardingGoogleFallback('login.popup_blocked');
     }, 2500);
 
     try {
       if (scopeType === 'drive') {
         loginDriveOnly();
-      } else {
+      } else if (scopeType === 'calendar') {
         loginCalendarOnly();
+      } else {
+        loginGoogleSync();
       }
     } catch {
       clearLoginPopupGuard();
       setIsLoggingIn(false);
-      pendingGoogleActionRef.current = null;
-      setLoginError(t('login.popup_blocked'));
+      triggerOnboardingGoogleFallback('login.popup_blocked');
     }
   };
 
@@ -910,19 +992,21 @@ export default function App() {
     );
   }
 
-  // First-time onboarding (or after logging out): API Key is required, Google Sign-In is optional
+  // First-time onboarding (or after logging out): Unified CTA with default-checked Google sync + graceful fallback
   if (!isEnteredApp) {
     return (
       <LoginScreen
         isLoggingIn={isLoggingIn}
         loginError={loginError}
+        googleFallbackToken={googleFallbackToken}
         initialApiKey={appConfig.apiKeyStorageMode === 'session' ? '' : appConfig.geminiApiKey}
         initialStorageMode={appConfig.apiKeyStorageMode || 'local'}
         onStartWithApiKey={handleStartWithApiKey}
         onOpenInfoGuide={(section) => setInfoGuideState({ section, returnTo: 'login' })}
-        onRestoreFromGoogle={() => {
+        onStartWithGoogleSync={(optionalApiKey) => {
           trackAuthEvent('attempt');
-          triggerGoogleAuth('drive', { type: 'restore_drive' });
+          pendingOnboardingApiKeyRef.current = optionalApiKey;
+          triggerGoogleAuth('both', { type: 'start_with_google' });
         }}
       />
     );
