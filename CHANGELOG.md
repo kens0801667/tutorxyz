@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.4.0](https://github.com/kens0801667/tutorxyz/compare/v1.3.1...v1.4.0) (2026-12-31)
+
+
+### Features
+
+* **audio:** fix iPadOS audio freezes and add in-app debug log upload ([3898924](https://github.com/kens0801667/tutorxyz/commit/38989242d1db1321ce3945eb1461d6fb38b8cf0e))
+* **brand,speech:** align homepage branding with YouTube assets and add speech gateway ([62c7a1d](https://github.com/kens0801667/tutorxyz/commit/62c7a1d20a9132f688e698f4e629f8f9b1a3d6cb))
+* **onboarding:** unify landing CTA with optional Google sync and graceful fallback ([e5f95a0](https://github.com/kens0801667/tutorxyz/commit/e5f95a08439356055ff57db3245e9a8d14a709ef))
+
+
+### Bug Fixes
+
+* **e2e:** harden Chrome CDP startup and diagnostics for CI stability ([b82c67f](https://github.com/kens0801667/tutorxyz/commit/b82c67f8b590733b0fefbadc62f99930496a8f09))
+* **speaking:** prevent target-word spoiler in heard feedback and add dual checkpoints ([92b0d0b](https://github.com/kens0801667/tutorxyz/commit/92b0d0b1ba460d2f0bff41351573ab0495e04878))
+
 ## [1.3.1](https://github.com/kens0801667/tutorxyz/compare/v1.3.0...v1.3.1) (2026-12-29)
 
 
