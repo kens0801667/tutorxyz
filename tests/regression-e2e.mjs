@@ -130,8 +130,16 @@ class CdpClient {
   }
 }
 
-async function waitForCdpTarget(port) {
-  for (let i = 0; i < 40; i++) {
+async function waitForCdpTarget(port, chromeProc, getStderr, timeoutMs = 30000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (chromeProc && (chromeProc.exitCode !== null || chromeProc.signalCode !== null)) {
+      const stderr = getStderr ? getStderr().trim() : '';
+      throw new Error(
+        `Chrome exited early (code=${chromeProc.exitCode}, signal=${chromeProc.signalCode}) before CDP became ready.` +
+          (stderr ? `\nChrome stderr:\n${stderr}` : '')
+      );
+    }
     try {
       const res = await fetch(`http://127.0.0.1:${port}/json/list`);
       if (res.ok) {
@@ -142,7 +150,10 @@ async function waitForCdpTarget(port) {
     } catch {}
     await sleep(250);
   }
-  throw new Error('Timed out waiting for Chrome CDP');
+  const stderr = getStderr ? getStderr().trim() : '';
+  throw new Error(
+    `Timed out waiting for Chrome CDP after ${timeoutMs}ms.` + (stderr ? `\nChrome stderr:\n${stderr}` : '')
+  );
 }
 
 /**
@@ -596,24 +607,38 @@ async function main() {
     baseUrl = 'http://127.0.0.1:4198';
   }
 
-  console.log(`Running Full UI & Flow E2E browser regression against: ${baseUrl}`);
+  console.log(`Running Full UI & Flow E2E browser regression against: ${baseUrl} (browser: ${chromePath})`);
 
   const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tutorxyz-e2e-'));
+  let chromeStderr = '';
   const chrome = spawn(
     chromePath,
     [
       '--headless=new',
       '--disable-gpu',
+      '--disable-dev-shm-usage',
       '--no-sandbox',
       '--no-first-run',
       '--no-default-browser-check',
+      '--disable-background-networking',
+      '--disable-component-update',
+      '--disable-crash-reporter',
       '--autoplay-policy=no-user-gesture-required',
+      '--remote-debugging-address=127.0.0.1',
+      '--remote-allow-origins=*',
       `--remote-debugging-port=${cdpPort}`,
       `--user-data-dir=${profileDir}`,
       'about:blank',
     ],
-    { stdio: 'ignore' }
+    { stdio: ['ignore', 'ignore', 'pipe'] }
   );
+  chrome.stderr?.on('data', (chunk) => {
+    chromeStderr = (chromeStderr + chunk.toString('utf8')).slice(-4000);
+  });
+  let chromeSpawnError = null;
+  chrome.on('error', (err) => {
+    chromeSpawnError = err;
+  });
 
   const checks = [];
   const assertCheck = (id, name, passed, detail) => {
@@ -622,7 +647,12 @@ async function main() {
   };
 
   try {
-    const wsUrl = await waitForCdpTarget(cdpPort);
+    const wsUrl = await waitForCdpTarget(
+      cdpPort,
+      chrome,
+      () => (chromeSpawnError ? `spawn error: ${chromeSpawnError.message}\n${chromeStderr}` : chromeStderr),
+      30000
+    );
     const ws = new WebSocket(wsUrl);
     await new Promise((resolve, reject) => {
       ws.addEventListener('open', resolve);
