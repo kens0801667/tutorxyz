@@ -41,6 +41,8 @@ export type ApiKeyStorageMode = 'local' | 'session';
 
 export type AudioEngineMode = 'ai' | 'browser';
 
+export type SpeakingEngineMode = 'cloud-proxy' | 'gemini';
+
 export interface AppConfig {
   geminiApiKey: string;
   apiKeyStorageMode?: ApiKeyStorageMode;
@@ -53,6 +55,7 @@ export interface AppConfig {
   geminiLiveModel?: string;
   volume?: number;
   audioEngine?: AudioEngineMode;
+  speakingEngine?: SpeakingEngineMode;
   googleDriveSyncEnabled?: boolean;
   googleCalendarSyncEnabled?: boolean;
 }

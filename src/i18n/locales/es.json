@@ -183,7 +183,10 @@
     "leak_guard_notice": "Se detectó una respuesta de voz anómala y se reprodujo la pregunta de nuevo.",
     "checkpoint_pronunciation": "Pronunciación",
     "checkpoint_spelling": "Deletreo",
-    "heard_letters_prefix": "Letras escuchadas: "
+    "heard_letters_prefix": "Letras escuchadas: ",
+    "pronunciation_diagnose_btn": "Diagnóstico",
+    "pronunciation_score_label": "Pronunciación",
+    "slow_demo_btn": "Demo lenta"
   },
   "written": {
     "title": "Prueba Escrita",
@@ -439,7 +442,14 @@
     "save_short": "Guardar cambios",
     "valid_short": "Válida",
     "reverify_short": "Verificar",
-    "test_short": "Probar"
+    "test_short": "Probar",
+    "speaking_engine": {
+      "label": "Motor de voz del examen oral (A/B)",
+      "gemini": "Gemini Live (clásico)",
+      "gemini_desc": "Usa tu clave API de Gemini para voz y transcripción",
+      "cloud_proxy": "Cloud Speech Gateway (mejorado para iPad)",
+      "cloud_proxy_desc": "MP3 semidúplex + deletreo Groq + diagnóstico Azure"
+    }
   },
   "mic_check": {
     "title": "Prueba de micrófono",
@@ -577,7 +587,10 @@
       "prefetchAudio": "Precargar audio de tarjeta",
       "transcribeStudentSpeakingTurn": "Transcribir pronunciación",
       "generateWrittenTest": "Generar examen escrito",
-      "liveSession": "Sesión oral en vivo"
+      "liveSession": "Sesión oral en vivo",
+      "cloudAsrEvaluate": "Reconocimiento oral en la nube",
+      "pronunciationAssessment": "Diagnóstico de pronunciación",
+      "cloudTts": "Sintetizar voz (MP3)"
     }
   },
   "landing": {

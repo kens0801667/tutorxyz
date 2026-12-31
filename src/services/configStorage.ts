@@ -2,6 +2,7 @@ import {
   AppConfig,
   ApiKeyStorageMode,
   AudioEngineMode,
+  SpeakingEngineMode,
   TeacherStyle,
   getDefaultVoiceForStyle,
   isTeacherVoice,
@@ -60,6 +61,9 @@ export function normalizeAppConfig(raw: Partial<AppConfig> | null | undefined): 
   const audioEngine: AudioEngineMode =
     raw?.audioEngine === 'browser' ? 'browser' : 'ai';
 
+  const speakingEngine: SpeakingEngineMode =
+    raw?.speakingEngine === 'cloud-proxy' ? 'cloud-proxy' : 'gemini';
+
   const volume =
     typeof raw?.volume === 'number' && !Number.isNaN(raw.volume)
       ? Math.max(0, Math.min(100, raw.volume))
@@ -87,6 +91,7 @@ export function normalizeAppConfig(raw: Partial<AppConfig> | null | undefined): 
     geminiLiveModel: raw?.geminiLiveModel || AUTO_MODEL,
     volume,
     audioEngine,
+    speakingEngine,
     googleDriveSyncEnabled: Boolean(raw?.googleDriveSyncEnabled),
     googleCalendarSyncEnabled: Boolean(raw?.googleCalendarSyncEnabled),
   };

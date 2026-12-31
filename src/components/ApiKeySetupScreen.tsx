@@ -28,6 +28,7 @@ import {
   AppConfig,
   ApiKeyStorageMode,
   AudioEngineMode,
+  SpeakingEngineMode,
   TeacherStyle,
   TeacherVoice,
   TEACHER_VOICES,
@@ -90,6 +91,9 @@ export function ApiKeySetupScreen({
   const [geminiModel, setGeminiModel] = useState(initialConfig?.geminiModel || AUTO_MODEL);
   const [geminiLiveModel, setGeminiLiveModel] = useState(initialConfig?.geminiLiveModel || AUTO_MODEL);
   const [audioEngine, setAudioEngine] = useState<AudioEngineMode>(initialConfig?.audioEngine || 'ai');
+  const [speakingEngine, setSpeakingEngine] = useState<SpeakingEngineMode>(
+    initialConfig?.speakingEngine === 'cloud-proxy' ? 'cloud-proxy' : 'gemini'
+  );
   const [volume, setVolume] = useState(initialConfig?.volume ?? 100);
 
   // Optional Google integrations (independent checkboxes)
@@ -298,6 +302,7 @@ export function ApiKeySetupScreen({
         geminiModel,
         geminiLiveModel,
         audioEngine,
+        speakingEngine,
         volume,
         googleDriveSyncEnabled,
         googleCalendarSyncEnabled,
@@ -808,6 +813,48 @@ export function ApiKeySetupScreen({
                       <option value={geminiLiveModel}>{geminiLiveModel}</option>
                     )}
                   </select>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#464555]">
+                  {t('settings.speaking_engine.label', '口說測驗語音引擎（A/B 切換）')}
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    data-testid="settings-speaking-engine-gemini"
+                    onClick={() => setSpeakingEngine('gemini')}
+                    className={`px-3.5 py-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                      speakingEngine === 'gemini'
+                        ? 'border-[#4F46E5] bg-[#F5F2FF] text-[#3525CD]'
+                        : 'border-[#D8D4EB] bg-white text-[#464555] hover:border-[#C7C4D8]'
+                    }`}
+                  >
+                    <div className="text-xs sm:text-sm font-bold">
+                      {t('settings.speaking_engine.gemini', 'Gemini Live（原架構）')}
+                    </div>
+                    <p className="text-[11px] opacity-80">
+                      {t('settings.speaking_engine.gemini_desc', '使用個人 Gemini API Key 進行即時語音廣播與辨識')}
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="settings-speaking-engine-cloud-proxy"
+                    onClick={() => setSpeakingEngine('cloud-proxy')}
+                    className={`px-3.5 py-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                      speakingEngine === 'cloud-proxy'
+                        ? 'border-[#006E4C] bg-[#F2FCF7] text-[#003825]'
+                        : 'border-[#D8D4EB] bg-white text-[#464555] hover:border-[#C7C4D8]'
+                    }`}
+                  >
+                    <div className="text-xs sm:text-sm font-bold">
+                      {t('settings.speaking_engine.cloud_proxy', 'Cloud Speech Gateway（iPad 強化）')}
+                    </div>
+                    <p className="text-[11px] opacity-80">
+                      {t('settings.speaking_engine.cloud_proxy_desc', '半雙工 MP3 播報＋Groq 精準拼字＋Azure 發音診斷')}
+                    </p>
+                  </button>
                 </div>
               </div>
 

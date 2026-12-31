@@ -183,7 +183,10 @@
     "leak_guard_notice": "音声出力の異常を検出したため、問題を安全に再再生しました。",
     "checkpoint_pronunciation": "発音",
     "checkpoint_spelling": "スペル",
-    "heard_letters_prefix": "聞き取った文字："
+    "heard_letters_prefix": "聞き取った文字：",
+    "pronunciation_diagnose_btn": "発音診断",
+    "pronunciation_score_label": "発音スコア",
+    "slow_demo_btn": "ゆっくり再生"
   },
   "written": {
     "title": "筆記テスト",
@@ -439,7 +442,14 @@
     "save_short": "設定を保存",
     "valid_short": "有効",
     "reverify_short": "再確認",
-    "test_short": "テスト"
+    "test_short": "テスト",
+    "speaking_engine": {
+      "label": "スピーキング音声エンジン (A/B 切替)",
+      "gemini": "Gemini Live（従来方式）",
+      "gemini_desc": "個人の Gemini API Key でリアルタイム音声出力と認識",
+      "cloud_proxy": "Cloud Speech Gateway（iPad 最適化）",
+      "cloud_proxy_desc": "半二重 MP3 再生＋Groq 精密スペル認識＋Azure 発音診断"
+    }
   },
   "mic_check": {
     "title": "マイクチェック",
@@ -577,7 +587,10 @@
       "prefetchAudio": "単語音声の先読み",
       "transcribeStudentSpeakingTurn": "発音・スペル認識",
       "generateWrittenTest": "筆記テスト生成",
-      "liveSession": "ライブスピーキング接続"
+      "liveSession": "ライブスピーキング接続",
+      "cloudAsrEvaluate": "クラウド音声・スペル認識",
+      "pronunciationAssessment": "発音音節診断",
+      "cloudTts": "先生音声を合成 (MP3)"
     }
   },
   "landing": {

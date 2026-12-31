@@ -208,6 +208,143 @@ function isExactOrAcousticLetterMatch(candidate: string, target: string): boolea
   return diffCount === 1 && ACOUSTIC_CONFUSABLE_PAIRS.has(diffPair);
 }
 
+const FILLER_PREFIX_WORDS = new Set<string>([
+  "a", "an", "the", "it", "its", "is", "this", "that", "my",
+]);
+
+/**
+ * Common English homophone groups so blind ASR transcriptions of exact homophones
+ * (e.g. "son" for "sun", "see" for "sea", "right" for "write") are fairly accepted as pronunciation.
+ */
+const HOMOPHONE_GROUPS: readonly (readonly string[])[] = [
+  ["sun", "son"],
+  ["sea", "see"],
+  ["write", "right", "rite"],
+  ["know", "no"],
+  ["blue", "blew"],
+  ["red", "read"],
+  ["flower", "flour"],
+  ["pair", "pear", "pare"],
+  ["meat", "meet"],
+  ["week", "weak"],
+  ["two", "to", "too"],
+  ["four", "for", "fore"],
+  ["one", "won"],
+  ["eight", "ate"],
+  ["hour", "our"],
+  ["wear", "where"],
+  ["bear", "bare"],
+  ["dear", "deer"],
+  ["buy", "by", "bye"],
+  ["hair", "hare"],
+  ["mail", "male"],
+  ["night", "knight"],
+  ["peace", "piece"],
+  ["plane", "plain"],
+  ["sale", "sail"],
+  ["tail", "tale"],
+  ["here", "hear"],
+  ["there", "their", "theyre"],
+  ["wood", "would"],
+  ["new", "knew"],
+  ["road", "rode"],
+  ["role", "roll"],
+  ["rain", "reign", "rein"],
+  ["wait", "weight"],
+  ["way", "weigh"],
+  ["eye", "i"],
+  ["bee", "be"],
+  ["tea", "tee"],
+  ["pea", "pee"],
+  ["ant", "aunt"],
+  ["brake", "break"],
+  ["cell", "sell"],
+  ["cent", "sent", "scent"],
+  ["die", "dye"],
+  ["fair", "fare"],
+  ["heal", "heel"],
+  ["hole", "whole"],
+  ["made", "maid"],
+  ["main", "mane"],
+  ["nose", "knows"],
+  ["scene", "seen"],
+  ["stair", "stare"],
+  ["steal", "steel"],
+  ["sweet", "suite"],
+  ["waste", "waist"],
+  ["board", "bored"],
+  ["flu", "flew"],
+  ["guessed", "guest"],
+  ["high", "hi"],
+  ["knot", "not"],
+  ["loan", "lone"],
+  ["none", "nun"],
+  ["root", "route"],
+  ["sew", "so", "sow"],
+  ["some", "sum"],
+  ["threw", "through"],
+  ["toe", "tow"],
+  ["weather", "whether"],
+  ["witch", "which"],
+];
+
+const HOMOPHONE_INDEX: Map<string, Set<string>> = (() => {
+  const map = new Map<string, Set<string>>();
+  for (const group of HOMOPHONE_GROUPS) {
+    const set = new Set(group);
+    for (const w of group) {
+      const existing = map.get(w);
+      if (existing) {
+        for (const item of group) existing.add(item);
+      } else {
+        map.set(w, new Set(set));
+      }
+    }
+  }
+  return map;
+})();
+
+/**
+ * Lightweight English phonetic normalizer for pronunciation tolerance (NEVER used for spelling!).
+ * Preserves distinct short-word vowel contrasts while normalizing silent letters & common digraphs.
+ */
+function toPhoneticKey(raw: string): string {
+  let w = normalizeEnglishLetters(raw);
+  if (!w) return "";
+  w = w
+    .replace(/^kn/, "n")
+    .replace(/^wr/, "r")
+    .replace(/^ps/, "s")
+    .replace(/^wh/, "w")
+    .replace(/tion|sion/g, "shn")
+    .replace(/tch/g, "ch")
+    .replace(/dge?/g, "j")
+    .replace(/ph/g, "f")
+    .replace(/gh/g, "")
+    .replace(/ck/g, "k")
+    .replace(/qu/g, "kw")
+    .replace(/c([eiy])/g, "s$1")
+    .replace(/c/g, "k")
+    .replace(/z/g, "s")
+    .replace(/x/g, "ks")
+    .replace(/ee|ea/g, "i")
+    .replace(/oo/g, "u")
+    .replace(/ou|ow/g, "o")
+    .replace(/(?:er|or|ar)$/g, "er")
+    .replace(/([a-z])\1+/g, "$1");
+  return w;
+}
+
+function isSimpleInflectionMatch(candidate: string, target: string): boolean {
+  if (candidate === `${target}s` || candidate === `${target}es` || candidate === `${target}d` || candidate === `${target}ed`) {
+    return true;
+  }
+  if (target.endsWith("s") && target.length >= 4 && candidate === target.slice(0, -1)) {
+    return true;
+  }
+  return false;
+}
+
 export function isPronunciationMatch(heardWord: string, targetWord: string): boolean {
   const targetNorm = normalizeEnglishLetters(targetWord);
   if (!targetNorm) return false;
@@ -218,7 +355,7 @@ export function isPronunciationMatch(heardWord: string, targetWord: string): boo
   const heardNorm = normalizeEnglishLetters(rawLower);
   if (heardNorm === targetNorm) return true;
 
-  // Check if the full target word appears inside a multi-token phrase (e.g., "schedule s c h e")
+  // Check if the full target word appears inside a multi-token phrase (e.g., "schedule s c h e" or "a dog")
   const escapedTarget = targetWord
     .trim()
     .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
@@ -227,13 +364,63 @@ export function isPronunciationMatch(heardWord: string, targetWord: string): boo
     return true;
   }
 
-  // Allow 1-character phonetic/plural variance on longer words (>= 5 letters, e.g. "skedule" / "schedules")
-  const firstWordToken = rawLower.split(/[^a-z]+/).filter(Boolean)[0] || "";
-  if (targetNorm.length >= 5 && firstWordToken.length >= 4) {
-    if (levenshteinDistance(firstWordToken, targetNorm) <= 1) return true;
-  }
-  if (targetNorm.length >= 5 && heardNorm.length >= targetNorm.length - 1 && heardNorm.length <= targetNorm.length + 1) {
-    if (levenshteinDistance(heardNorm, targetNorm) <= 1) return true;
+  // Extract content tokens (stripping leading articles/fillers like "a", "the", "it's")
+  const rawTokens = rawLower.split(/[^a-z]+/).filter(Boolean);
+  const contentTokens = rawTokens.filter((tok) => !FILLER_PREFIX_WORDS.has(tok));
+  const candidateTokens = Array.from(
+    new Set([
+      ...(contentTokens.length > 0 ? [contentTokens.join("")] : []),
+      ...contentTokens,
+      ...rawTokens,
+      heardNorm,
+    ].filter(Boolean))
+  );
+
+  const homophones = HOMOPHONE_INDEX.get(targetNorm);
+  const targetPhonetic = toPhoneticKey(targetNorm);
+
+  for (const cand of candidateTokens) {
+    if (cand === targetNorm) return true;
+
+    // 1. Exact English homophones (e.g. "son" for "sun", "right" for "write")
+    if (homophones && homophones.has(cand)) return true;
+
+    // 2. Simple plural/past inflection (e.g. "apples" for "apple", "scissor" for "scissors")
+    if (targetNorm.length >= 3 && isSimpleInflectionMatch(cand, targetNorm)) return true;
+
+    // 3. Phonetic key equality (e.g. "skedule" for "schedule", "fantom" for "phantom")
+    const candPhonetic = toPhoneticKey(cand);
+    if (targetNorm.length >= 4 && candPhonetic === targetPhonetic) return true;
+
+    // 4. Tight edit-distance tolerance for longer words (blind ASR accent variance)
+    // On 5-letter words, require matching initial phonetic sound (or vowel onset) so minimal pairs
+    // like light/right or house/mouse are not conflated.
+    const sameInitialSound =
+      candPhonetic[0] === targetPhonetic[0] ||
+      (/[aeiou]/.test(cand[0] || "") && /[aeiou]/.test(targetNorm[0] || ""));
+    if (
+      targetNorm.length >= 5 &&
+      cand.length >= targetNorm.length - 1 &&
+      cand.length <= targetNorm.length + 1 &&
+      (targetNorm.length >= 6 || sameInitialSound)
+    ) {
+      if (levenshteinDistance(cand, targetNorm) <= 1) return true;
+    }
+    if (
+      targetPhonetic.length >= 5 &&
+      candPhonetic.length >= targetPhonetic.length - 1 &&
+      candPhonetic.length <= targetPhonetic.length + 1 &&
+      (targetPhonetic.length >= 6 || sameInitialSound)
+    ) {
+      if (levenshteinDistance(candPhonetic, targetPhonetic) <= 1) return true;
+    }
+    if (
+      targetPhonetic.length >= 7 &&
+      candPhonetic.length >= targetPhonetic.length - 2 &&
+      candPhonetic.length <= targetPhonetic.length + 2
+    ) {
+      if (levenshteinDistance(candPhonetic, targetPhonetic) <= 2) return true;
+    }
   }
 
   return false;

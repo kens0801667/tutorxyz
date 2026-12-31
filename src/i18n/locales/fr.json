@@ -183,7 +183,10 @@
     "leak_guard_notice": "Anomalie vocale détectée ; la question a été relue automatiquement.",
     "checkpoint_pronunciation": "Prononciation",
     "checkpoint_spelling": "Orthographe",
-    "heard_letters_prefix": "Lettres entendues : "
+    "heard_letters_prefix": "Lettres entendues : ",
+    "pronunciation_diagnose_btn": "Diagnostic",
+    "pronunciation_score_label": "Prononciation",
+    "slow_demo_btn": "Écoute lente"
   },
   "written": {
     "title": "Test Écrit",
@@ -439,7 +442,14 @@
     "save_short": "Enregistrer",
     "valid_short": "Valide",
     "reverify_short": "Vérifier",
-    "test_short": "Tester"
+    "test_short": "Tester",
+    "speaking_engine": {
+      "label": "Moteur vocal du test oral (A/B)",
+      "gemini": "Gemini Live (classique)",
+      "gemini_desc": "Utilise votre clé API Gemini pour la voix en direct",
+      "cloud_proxy": "Cloud Speech Gateway (optimisé iPad)",
+      "cloud_proxy_desc": "MP3 semi-duplex + épellation Groq + diagnostic Azure"
+    }
   },
   "mic_check": {
     "title": "Vérification du micro",
@@ -577,7 +587,10 @@
       "prefetchAudio": "Précharger l'audio",
       "transcribeStudentSpeakingTurn": "Transcrire la prononciation",
       "generateWrittenTest": "Générer le test écrit",
-      "liveSession": "Session orale en direct"
+      "liveSession": "Session orale en direct",
+      "cloudAsrEvaluate": "Reconnaissance vocale cloud",
+      "pronunciationAssessment": "Diagnostic de prononciation",
+      "cloudTts": "Synthèse vocale (MP3)"
     }
   },
   "landing": {

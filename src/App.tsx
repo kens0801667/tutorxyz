@@ -13,6 +13,7 @@ import { LoginScreen } from './components/LoginScreen';
 import { InfoGuideScreen, InfoGuideSection } from './components/InfoGuideScreen';
 import { VersionBadge } from './components/VersionBadge';
 import { ApiActivityIndicator } from './components/ApiActivityIndicator';
+import { BrandLogo } from './components/BrandLogo';
 import type { CalendarSyncStatus } from './components/ReportScreen';
 import { BookOpen, Mic, PenTool, BarChart, LogOut, Loader2, Settings, Globe, Check } from 'lucide-react';
 import { useGoogleLogin, googleLogout } from '@react-oauth/google';
@@ -40,6 +41,7 @@ import {
   ClassifiedGeminiError,
 } from './services/gemini';
 import { saveCustomList } from './services/history';
+import { resolveEffectiveSpeakingEngine } from './services/speechBackend';
 import {
   trackScreenView,
   trackAuthEvent,
@@ -1060,11 +1062,9 @@ export default function App() {
           {/* Brand (Desktop) & Compact Non-Clipping Stepper (Mobile) */}
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="hidden md:flex items-center gap-2 shrink-0">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#4F46E5] to-[#3525CD] text-white flex items-center justify-center shadow-sm">
-                <BookOpen className="w-5 h-5" />
-              </div>
+              <BrandLogo className="w-9 h-9 rounded-[26%] shadow-sm shrink-0" />
               <div className="flex items-baseline gap-1.5">
-                <span className="font-display font-extrabold text-lg text-[#1B1B24] tracking-tight">
+                <span className="font-display font-extrabold text-lg text-[#3525CD] tracking-tight">
                   {t('login.title')}
                 </span>
                 <span className="hidden 2xl:inline text-xs font-medium text-[#464555]">
@@ -1234,6 +1234,7 @@ export default function App() {
               teacherStyle={appConfig.teacherStyle || 'enthusiastic'}
               teacherVoice={activeTeacherVoice}
               volume={appConfig.volume ?? 100}
+              speakingEngine={resolveEffectiveSpeakingEngine(appConfig.speakingEngine)}
             />
           )}
           {mode === 'written' && (

@@ -7,10 +7,12 @@ import {
   resolveBcp47Lang,
   SpeechSegment,
 } from './gemini';
+import { synthesizeCloudTts } from './speechBackend';
 import { debugLog } from './debugLog';
 
 /**
- * Safely attempts to resume an AudioContext with a strict timeout.
+ * Safely attempts to resume an AudioContext (handling both standard `suspended`
+ * and iPadOS/iOS WebKit-specific `interrupted` states) with a strict timeout.
  * On iOS/iPadOS WebKit, calling `await audioCtx.resume()` outside a synchronous
  * user gesture can hang indefinitely (never resolving nor rejecting).
  */
@@ -18,18 +20,20 @@ export async function resumeAudioContextSafely(
   audioCtx: AudioContext,
   timeoutMs = 1500
 ): Promise<boolean> {
-  if (!audioCtx || audioCtx.state === 'closed') return false;
-  if (audioCtx.state === 'running') return true;
+  if (!audioCtx) return false;
+  const state = audioCtx.state as string;
+  if (state === 'closed') return false;
+  if (state === 'running') return true;
 
   let timer: ReturnType<typeof setTimeout> | null = null;
   try {
     const resumed = await Promise.race<boolean>([
       audioCtx
         .resume()
-        .then(() => audioCtx.state === 'running')
+        .then(() => (audioCtx.state as string) === 'running')
         .catch(() => false),
       new Promise<boolean>((resolve) => {
-        timer = setTimeout(() => resolve(audioCtx.state === 'running'), timeoutMs);
+        timer = setTimeout(() => resolve((audioCtx.state as string) === 'running'), timeoutMs);
       }),
     ]);
     return resumed;
@@ -204,8 +208,24 @@ export interface PlayTtsOptions {
   onNoBrowserVoice?: (missingLang: string) => void;
 }
 
+export interface PlayCloudTtsOptions {
+  text?: string;
+  segments?: SpeechSegment[];
+  lang: string;
+  teacherStyle: TeacherStyle;
+  volume: number;
+  staticUrl?: string | null;
+  playbackRate?: number;
+  onLoadingChange?: (loading: boolean) => void;
+  onPlayingChange?: (playing: boolean) => void;
+  onAudioBlocked?: () => void;
+}
+
+const staticUrlAudioCache = new Map<string, ArrayBuffer>();
+
 export class UnifiedTtsPlayer {
   private audioContext: AudioContext | null = null;
+  private ownsAudioContext = true;
   private gainNode: GainNode | null = null;
   private audioSource: AudioBufferSourceNode | null = null;
   private sourceEnvelope: GainNode | null = null;
@@ -215,7 +235,12 @@ export class UnifiedTtsPlayer {
   private currentVolume = 100;
   private voicesListener: (() => void) | null = null;
 
-  constructor() {
+  constructor(sharedContext?: { audioContext: AudioContext; gainNode?: GainNode | null }) {
+    if (sharedContext?.audioContext) {
+      this.audioContext = sharedContext.audioContext;
+      this.gainNode = sharedContext.gainNode || null;
+      this.ownsAudioContext = false;
+    }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.getVoices();
       this.voicesListener = () => {
@@ -223,6 +248,32 @@ export class UnifiedTtsPlayer {
       };
       window.speechSynthesis.addEventListener?.('voiceschanged', this.voicesListener);
     }
+  }
+
+  /**
+   * Attaches a shared AudioContext (e.g. from SpeakingScreen) so we never spawn
+   * competing AudioContexts on iPadOS WebKit.
+   */
+  attachSharedContext(audioContext: AudioContext, gainNode?: GainNode | null) {
+    if (this.ownsAudioContext && this.audioContext && this.audioContext !== audioContext && this.audioContext.state !== 'closed') {
+      this.audioContext.close().catch(() => {});
+    }
+    this.audioContext = audioContext;
+    this.gainNode = gainNode || null;
+    this.ownsAudioContext = false;
+    this.setVolume(this.currentVolume);
+  }
+
+  /**
+   * Synchronously creates/resumes the AudioContext inside a user tap/click handler
+   * (handles both `suspended` and iPadOS `interrupted` states).
+   */
+  unlockInUserGesture(): AudioContext | null {
+    return this.ensureAudioContextUnlocked();
+  }
+
+  getAudioContext(): AudioContext | null {
+    return this.audioContext;
   }
 
   setVolume(volume: number) {
@@ -251,16 +302,17 @@ export class UnifiedTtsPlayer {
   private ensureAudioContextUnlocked(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     try {
-      if (!this.audioContext || this.audioContext.state === 'closed') {
+      if (!this.audioContext || (this.audioContext.state as string) === 'closed') {
         const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
         if (!AudioCtx) return null;
         this.audioContext = new AudioCtx();
+        this.ownsAudioContext = true;
         const mainGainNode = this.audioContext.createGain();
         mainGainNode.gain.value = this.currentVolume / 100;
         mainGainNode.connect(this.audioContext.destination);
         this.gainNode = mainGainNode;
       }
-      if (this.audioContext.state !== 'running') {
+      if ((this.audioContext.state as string) !== 'running') {
         this.audioContext.resume().catch(() => {});
       }
       return this.audioContext;
@@ -281,7 +333,7 @@ export class UnifiedTtsPlayer {
     if (source) {
       source.onended = null;
       try {
-        if (envelope && ctx && ctx.state === 'running') {
+        if (envelope && ctx && (ctx.state as string) === 'running') {
           const now = ctx.currentTime;
           envelope.gain.cancelScheduledValues(now);
           envelope.gain.setValueAtTime(envelope.gain.value, now);
@@ -305,11 +357,216 @@ export class UnifiedTtsPlayer {
       window.speechSynthesis.removeEventListener?.('voiceschanged', this.voicesListener);
       this.voicesListener = null;
     }
-    if (this.audioContext && this.audioContext.state !== 'closed') {
+    if (this.ownsAudioContext && this.audioContext && (this.audioContext.state as string) !== 'closed') {
       this.audioContext.close().catch(() => {});
     }
     this.audioContext = null;
     this.gainNode = null;
+  }
+
+  /**
+   * Decodes and plays a standard MP3/WAV ArrayBuffer through the unified WebAudio pipeline.
+   * Resolves true once playback finishes cleanly, or false if blocked/cancelled/failed.
+   */
+  async playAudioArrayBuffer(
+    audioData: ArrayBuffer,
+    options?: {
+      volume?: number;
+      playbackRate?: number;
+      onPlayingChange?: (playing: boolean) => void;
+      onAudioBlocked?: () => void;
+    },
+    existingPlayId?: number
+  ): Promise<boolean> {
+    const currentPlayId = existingPlayId ?? (() => {
+      this.stop();
+      if (options?.volume !== undefined) this.setVolume(options.volume);
+      this.ensureAudioContextUnlocked();
+      return this.playId;
+    })();
+
+    const audioContext = this.ensureAudioContextUnlocked();
+    if (!audioContext) return false;
+
+    const resumed = await resumeAudioContextSafely(audioContext, 1500);
+    if (this.playId !== currentPlayId) return false;
+    if (!resumed) {
+      debugLog('TTS', 'AudioContext blocked/interrupted before MP3 playback', {
+        ctxState: audioContext.state,
+      }, 'warn');
+      options?.onAudioBlocked?.();
+      return false;
+    }
+
+    try {
+      const audioBuffer = await audioContext.decodeAudioData(audioData.slice(0));
+      if (this.playId !== currentPlayId) return false;
+
+      return await new Promise<boolean>((resolve) => {
+        const source = audioContext.createBufferSource();
+        source.buffer = audioBuffer;
+        const rate = options?.playbackRate && options.playbackRate > 0.4 && options.playbackRate <= 1.5
+          ? options.playbackRate
+          : 1.0;
+        source.playbackRate.value = rate;
+
+        const envelopeGain = audioContext.createGain();
+        const now = audioContext.currentTime;
+        envelopeGain.gain.setValueAtTime(0.0001, now);
+        envelopeGain.gain.linearRampToValueAtTime(1.0, now + 0.008);
+
+        source.connect(envelopeGain);
+        if (this.gainNode) {
+          envelopeGain.connect(this.gainNode);
+        } else {
+          envelopeGain.connect(audioContext.destination);
+        }
+
+        let settled = false;
+        const finishPlayback = () => {
+          if (settled) return;
+          settled = true;
+          this.clearTimers();
+          try {
+            source.disconnect();
+            envelopeGain.disconnect();
+          } catch {
+            // ignore
+          }
+          if (this.playId === currentPlayId) {
+            this.audioSource = null;
+            this.sourceEnvelope = null;
+            options?.onPlayingChange?.(false);
+          }
+          resolve(this.playId === currentPlayId);
+        };
+
+        source.onended = finishPlayback;
+        this.audioSource = source;
+        this.sourceEnvelope = envelopeGain;
+        options?.onPlayingChange?.(true);
+        source.start(now);
+
+        const effectiveDurationMs = Math.ceil((audioBuffer.duration / rate) * 1000);
+        this.clearTimers();
+        this.playbackEndTimer = setTimeout(() => {
+          if (this.playId === currentPlayId && this.audioSource === source) {
+            debugLog('TTS', 'MP3 playback safety timer triggered (onended missed)', {
+              durationMs: effectiveDurationMs,
+            }, 'warn');
+            finishPlayback();
+          }
+        }, effectiveDurationMs + 1500);
+      });
+    } catch (err) {
+      debugLog('TTS', 'decodeAudioData / MP3 playback failed', {
+        error: err instanceof Error ? err.message : String(err),
+      }, 'warn');
+      return false;
+    }
+  }
+
+  /**
+   * Fetches (with memory cache) and plays a static MP3 asset under `public/audio/`.
+   */
+  async playAudioUrl(
+    url: string,
+    options?: {
+      volume?: number;
+      playbackRate?: number;
+      onPlayingChange?: (playing: boolean) => void;
+      onAudioBlocked?: () => void;
+    },
+    existingPlayId?: number
+  ): Promise<boolean> {
+    const currentPlayId = existingPlayId ?? (() => {
+      this.stop();
+      if (options?.volume !== undefined) this.setVolume(options.volume);
+      this.ensureAudioContextUnlocked();
+      return this.playId;
+    })();
+
+    try {
+      let buf = staticUrlAudioCache.get(url);
+      if (!buf) {
+        const res = await fetch(url);
+        if (!res.ok) return false;
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (ct.includes('text/html')) return false; // Vite SPA fallback guard
+        buf = await res.arrayBuffer();
+        if (buf.byteLength < 256) return false;
+        staticUrlAudioCache.set(url, buf);
+      }
+      if (this.playId !== currentPlayId) return false;
+      return await this.playAudioArrayBuffer(buf, options, currentPlayId);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Cloud-proxy speaking playback:
+   * 1) Synchronously unlocks WebAudio during active gesture (or resumes safely).
+   * 2) Plays pre-synthesized static MP3 from `public/audio/` if `staticUrl` matches.
+   * 3) Otherwise fetches MP3 from `/api/tts` (with client + gateway LRU cache) and plays via WebAudio.
+   * Does NOT use `speechSynthesis` as the primary speaking path.
+   */
+  async playCloudTts(options: PlayCloudTtsOptions): Promise<boolean> {
+    this.stop();
+    this.setVolume(options.volume);
+    this.ensureAudioContextUnlocked();
+    const currentPlayId = this.playId;
+
+    options.onLoadingChange?.(true);
+    try {
+      if (options.staticUrl) {
+        const staticOk = await this.playAudioUrl(
+          options.staticUrl,
+          {
+            volume: options.volume,
+            playbackRate: options.playbackRate,
+            onPlayingChange: (playing) => {
+              if (playing) options.onLoadingChange?.(false);
+              options.onPlayingChange?.(playing);
+            },
+            onAudioBlocked: options.onAudioBlocked,
+          },
+          currentPlayId
+        );
+        if (staticOk || this.playId !== currentPlayId) {
+          return staticOk;
+        }
+      }
+
+      const mp3Buf = await synthesizeCloudTts({
+        text: options.text,
+        segments: options.segments,
+        lang: options.lang,
+        teacherStyle: options.teacherStyle,
+      });
+      if (this.playId !== currentPlayId) return false;
+
+      options.onLoadingChange?.(false);
+      return await this.playAudioArrayBuffer(
+        mp3Buf,
+        {
+          volume: options.volume,
+          playbackRate: options.playbackRate,
+          onPlayingChange: options.onPlayingChange,
+          onAudioBlocked: options.onAudioBlocked,
+        },
+        currentPlayId
+      );
+    } catch (err) {
+      debugLog('TTS', 'playCloudTts failed', {
+        error: err instanceof Error ? err.message : String(err),
+      }, 'warn');
+      return false;
+    } finally {
+      if (this.playId === currentPlayId) {
+        options.onLoadingChange?.(false);
+      }
+    }
   }
 
   private getBrowserVoices(): SpeechSynthesisVoice[] {

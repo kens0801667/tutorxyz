@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import {
-  BookOpen,
   Globe,
   Loader2,
   AlertCircle,
@@ -22,6 +21,8 @@ import { validateGeminiApiKey, ClassifiedGeminiError } from '../services/gemini'
 import { trackLanguageChange } from '../services/analytics';
 import { VersionBadge } from './VersionBadge';
 import { ApiErrorBanner } from './ApiErrorBanner';
+import { BrandLogo } from './BrandLogo';
+import { HeroBrandDecor } from './HeroBrandDecor';
 import type { InfoGuideSection } from './InfoGuideScreen';
 
 interface Props {
@@ -150,16 +151,14 @@ export function LoginScreen({
   ];
 
   return (
-    <div className="min-h-screen bg-[#FCF8FF] text-[#1B1B24] flex flex-col">
+    <div className="min-h-screen hero-pastel-mesh text-[#1B1B24] flex flex-col">
       {/* Unified Minimal Top Bar */}
-      <header className="w-full bg-white/90 backdrop-blur-md border-b border-[#E3E0F4] sticky top-0 z-20">
+      <header className="w-full bg-white/85 backdrop-blur-md border-b border-[#E3E0F4]/90 sticky top-0 z-20">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#4F46E5] to-[#3525CD] text-white flex items-center justify-center shadow-sm shrink-0">
-              <BookOpen className="w-5 h-5" />
-            </div>
+            <BrandLogo className="w-9 h-9 shadow-sm rounded-[26%] shrink-0" />
             <div className="flex items-baseline gap-2 min-w-0">
-              <span className="font-display font-extrabold text-lg sm:text-xl text-[#1B1B24] tracking-tight">
+              <span className="font-display font-extrabold text-lg sm:text-xl text-[#3525CD] tracking-tight">
                 {t('login.title')}
               </span>
               <span className="hidden sm:inline text-sm font-medium text-[#464555] truncate">
@@ -168,7 +167,7 @@ export function LoginScreen({
             </div>
           </div>
 
-          <div className="relative inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#F5F2FF] rounded-full border border-[#D5CEFF] text-[#1B1B24] hover:border-[#4F46E5] transition-colors text-xs sm:text-sm font-semibold shrink-0">
+          <div className="relative inline-flex items-center gap-1.5 px-3 py-1.5 bg-white rounded-full border border-[#E3E0F4] shadow-2xs text-[#1B1B24] hover:border-[#D5CEFF] transition-colors text-xs sm:text-sm font-semibold shrink-0">
             <Globe className="w-4 h-4 text-[#3525CD] shrink-0" />
             <select
               id="language-selector"
@@ -188,13 +187,14 @@ export function LoginScreen({
       </header>
 
       {/* Main Content: Single-Viewport Feature Showcase + Unified-CTA Start Card (V5 Option A) */}
-      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10 flex items-center">
-        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 items-center">
+      <main className="relative flex-1 w-full flex items-center overflow-hidden">
+        <HeroBrandDecor />
+        <div className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10 grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 items-center">
           {/* Left Column: App Feature Showcase */}
           <section className="lg:col-span-6 space-y-5 text-left">
             <div className="space-y-3">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F2EFFF] text-[#3525CD] text-xs font-bold border border-[#DFD8FF]">
-                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FFF4EC] text-[#9A3412] text-xs font-bold border border-[#FFD7B8] shadow-[0_2px_8px_rgba(254,147,44,0.10)]">
+                <Sparkles className="w-3.5 h-3.5 text-[#FE932C] shrink-0" />
                 <span>{t('login.badge_audience')}</span>
               </span>
 
@@ -232,12 +232,10 @@ export function LoginScreen({
             </ul>
 
             {/* Desktop: Compact Teacher Gemini Preview */}
-            <div className="hidden lg:block card-edtech rounded-3xl p-4 bg-gradient-to-br from-[#F7F4FF] via-white to-[#FCF8FF]">
+            <div className="hidden lg:block card-edtech rounded-3xl p-4 bg-gradient-to-br from-[#F7F4FF]/95 via-white/95 to-[#F3FCF8]/95">
               <div className="bg-white rounded-2xl border border-[#E3E0F4] p-4 flex items-center justify-between gap-4">
                 <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#4F46E5] to-[#7C3AED] text-white flex items-center justify-center shadow-sm shrink-0">
-                    <Mic className="w-6 h-6" />
-                  </div>
+                  <BrandLogo className="w-12 h-12 rounded-[26%] shadow-[0_6px_16px_rgba(67,56,202,0.22)] shrink-0" />
                   <div className="min-w-0">
                     <div className="flex items-baseline gap-2">
                       <span className="font-display text-2xl font-extrabold text-[#1B1B24]">library</span>

@@ -183,7 +183,10 @@
     "leak_guard_notice": "음성 출력 이상이 감지되어 문제를 안전하게 다시 읽어 드렸어요.",
     "checkpoint_pronunciation": "발음",
     "checkpoint_spelling": "철자",
-    "heard_letters_prefix": "방금 말한 철자: "
+    "heard_letters_prefix": "방금 말한 철자: ",
+    "pronunciation_diagnose_btn": "발음 진단",
+    "pronunciation_score_label": "발음 점수",
+    "slow_demo_btn": "느리게 듣기"
   },
   "written": {
     "title": "필기 테스트",
@@ -439,7 +442,14 @@
     "save_short": "설정 저장",
     "valid_short": "유효함",
     "reverify_short": "재확인",
-    "test_short": "테스트"
+    "test_short": "테스트",
+    "speaking_engine": {
+      "label": "말하기 테스트 음성 엔진 (A/B 전환)",
+      "gemini": "Gemini Live (기존 방식)",
+      "gemini_desc": "개인 Gemini API Key로 실시간 음성 안내 및 인식",
+      "cloud_proxy": "Cloud Speech Gateway (iPad 최적화)",
+      "cloud_proxy_desc": "반이중 MP3 재생 + Groq 정밀 철자 인식 + Azure 발음 진단"
+    }
   },
   "mic_check": {
     "title": "마이크 점검",
@@ -577,7 +587,10 @@
       "prefetchAudio": "단어 음성 미리 불러오기",
       "transcribeStudentSpeakingTurn": "발음 및 철자 인식",
       "generateWrittenTest": "필기 시험 생성",
-      "liveSession": "실시간 말하기 세션"
+      "liveSession": "실시간 말하기 세션",
+      "cloudAsrEvaluate": "클라우드 음성·철자 인식",
+      "pronunciationAssessment": "발음 음절 진단",
+      "cloudTts": "선생님 음성 합성 (MP3)"
     }
   },
   "landing": {

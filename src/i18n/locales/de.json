@@ -183,7 +183,10 @@
     "leak_guard_notice": "Ungewöhnliche Sprachausgabe erkannt; die Frage wurde erneut vorgelesen.",
     "checkpoint_pronunciation": "Aussprache",
     "checkpoint_spelling": "Buchstabieren",
-    "heard_letters_prefix": "Gehörte Buchstaben: "
+    "heard_letters_prefix": "Gehörte Buchstaben: ",
+    "pronunciation_diagnose_btn": "Diagnose",
+    "pronunciation_score_label": "Aussprache",
+    "slow_demo_btn": "Langsam anhören"
   },
   "written": {
     "title": "Schriftlicher Test",
@@ -439,7 +442,14 @@
     "save_short": "Speichern",
     "valid_short": "Gültig",
     "reverify_short": "Prüfen",
-    "test_short": "Test"
+    "test_short": "Test",
+    "speaking_engine": {
+      "label": "Sprach-Engine für den Sprechtest (A/B)",
+      "gemini": "Gemini Live (klassisch)",
+      "gemini_desc": "Nutzt deinen Gemini API Key für Live-Sprache",
+      "cloud_proxy": "Cloud Speech Gateway (iPad-optimiert)",
+      "cloud_proxy_desc": "Halbduplex-MP3 + Groq-Buchstabieren + Azure-Diagnose"
+    }
   },
   "mic_check": {
     "title": "Mikrofon-Check",
@@ -577,7 +587,10 @@
       "prefetchAudio": "Audio vorladen",
       "transcribeStudentSpeakingTurn": "Aussprache erkennen",
       "generateWrittenTest": "Schrifttest erstellen",
-      "liveSession": "Live-Sprachsitzung"
+      "liveSession": "Live-Sprachsitzung",
+      "cloudAsrEvaluate": "Cloud-Spracherkennung",
+      "pronunciationAssessment": "Aussprache-Diagnose",
+      "cloudTts": "Sprachsynthese (MP3)"
     }
   },
   "landing": {

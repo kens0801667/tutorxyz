@@ -183,7 +183,10 @@
     "leak_guard_notice": "偵測到即時語音異常，已自動重播題目。",
     "checkpoint_pronunciation": "發音",
     "checkpoint_spelling": "拼字",
-    "heard_letters_prefix": "剛才拼出："
+    "heard_letters_prefix": "剛才拼出：",
+    "pronunciation_diagnose_btn": "發音診斷",
+    "pronunciation_score_label": "發音診斷",
+    "slow_demo_btn": "慢速示範"
   },
   "written": {
     "title": "筆試測驗",
@@ -439,7 +442,14 @@
     "save_short": "儲存設定",
     "valid_short": "有效",
     "reverify_short": "重新驗證",
-    "test_short": "測試"
+    "test_short": "測試",
+    "speaking_engine": {
+      "label": "口說測驗語音引擎（A/B 切換）",
+      "gemini": "Gemini Live（原架構）",
+      "gemini_desc": "使用個人 Gemini API Key 進行即時語音廣播與辨識",
+      "cloud_proxy": "Cloud Speech Gateway（iPad 強化）",
+      "cloud_proxy_desc": "半雙工 MP3 播報＋Groq 精準拼字＋Azure 發音診斷"
+    }
   },
   "mic_check": {
     "title": "麥克風檢查",
@@ -577,7 +587,10 @@
       "prefetchAudio": "背景預載單字發音",
       "transcribeStudentSpeakingTurn": "辨識學生口說與拼字",
       "generateWrittenTest": "產生筆試測驗題",
-      "liveSession": "即時口說語音連線"
+      "liveSession": "即時口說語音連線",
+      "cloudAsrEvaluate": "雲端辨識口說與拼字",
+      "pronunciationAssessment": "發音音節診斷",
+      "cloudTts": "合成老師語音 (MP3)"
     }
   },
   "landing": {

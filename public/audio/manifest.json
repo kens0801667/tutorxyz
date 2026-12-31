@@ -1,0 +1,100 @@
+{
+  "zh-Hant": {
+    "need_pronunciation": {
+      "file": "/audio/zh-Hant/need_pronunciation.mp3",
+      "text": "字母全部拼對了！現在請完整唸出這個英文單字的發音！"
+    },
+    "praise_pass": {
+      "file": "/audio/zh-Hant/praise_pass.mp3",
+      "text": "太棒了！發音跟拼字都完全正確！"
+    },
+    "try_again_gentle": {
+      "file": "/audio/zh-Hant/try_again_gentle.mp3",
+      "text": "沒關係，再試一次看看喔！"
+    }
+  },
+  "zh-Hans": {
+    "need_pronunciation": {
+      "file": "/audio/zh-Hans/need_pronunciation.mp3",
+      "text": "字母全部拼对了！现在请完整念出这个英文单词的发音！"
+    },
+    "praise_pass": {
+      "file": "/audio/zh-Hans/praise_pass.mp3",
+      "text": "太棒了！发音和拼写都完全正确！"
+    },
+    "try_again_gentle": {
+      "file": "/audio/zh-Hans/try_again_gentle.mp3",
+      "text": "没关系，再试一次看看哦！"
+    }
+  },
+  "ko": {
+    "need_pronunciation": {
+      "file": "/audio/ko/need_pronunciation.mp3",
+      "text": "철자를 모두 정확하게 말했어요! 이제 영어 단어를 소리 내어 발음해 볼까요?"
+    },
+    "praise_pass": {
+      "file": "/audio/ko/praise_pass.mp3",
+      "text": "완벽해요! 발음과 철자 모두 정확합니다!"
+    },
+    "try_again_gentle": {
+      "file": "/audio/ko/try_again_gentle.mp3",
+      "text": "괜찮아요, 다시 한번 도전해 볼까요?"
+    }
+  },
+  "ja": {
+    "need_pronunciation": {
+      "file": "/audio/ja/need_pronunciation.mp3",
+      "text": "スペルは完璧です！では、その英単語を声に出して発音してみてください！"
+    },
+    "praise_pass": {
+      "file": "/audio/ja/praise_pass.mp3",
+      "text": "完璧です！発音もスペルもバッチリです！"
+    },
+    "try_again_gentle": {
+      "file": "/audio/ja/try_again_gentle.mp3",
+      "text": "大丈夫ですよ、もう一度やってみましょう！"
+    }
+  },
+  "es": {
+    "need_pronunciation": {
+      "file": "/audio/es/need_pronunciation.mp3",
+      "text": "¡Deletreaste todas las letras perfectamente! Ahora pronuncia la palabra completa en inglés."
+    },
+    "praise_pass": {
+      "file": "/audio/es/praise_pass.mp3",
+      "text": "¡Perfecto! Pronunciación y deletreo correctos."
+    },
+    "try_again_gentle": {
+      "file": "/audio/es/try_again_gentle.mp3",
+      "text": "¡No pasa nada! Inténtalo una vez más."
+    }
+  },
+  "fr": {
+    "need_pronunciation": {
+      "file": "/audio/fr/need_pronunciation.mp3",
+      "text": "Tu as épelé toutes les lettres parfaitement ! Maintenant, prononce le mot complet en anglais."
+    },
+    "praise_pass": {
+      "file": "/audio/fr/praise_pass.mp3",
+      "text": "Parfait ! La prononciation et l'orthographe sont impeccables !"
+    },
+    "try_again_gentle": {
+      "file": "/audio/fr/try_again_gentle.mp3",
+      "text": "Ce n’est pas grave, essaie encore une fois !"
+    }
+  },
+  "de": {
+    "need_pronunciation": {
+      "file": "/audio/de/need_pronunciation.mp3",
+      "text": "Du hast alle Buchstaben perfekt buchstabiert! Sprich das englische Wort jetzt bitte laut aus."
+    },
+    "praise_pass": {
+      "file": "/audio/de/praise_pass.mp3",
+      "text": "Perfekt! Aussprache und Schreibweise sind genau richtig!"
+    },
+    "try_again_gentle": {
+      "file": "/audio/de/try_again_gentle.mp3",
+      "text": "Kein Problem, versuch es noch einmal!"
+    }
+  }
+}

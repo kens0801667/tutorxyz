@@ -183,7 +183,10 @@
     "leak_guard_notice": "检测到实时语音异常，已自动重播题目。",
     "checkpoint_pronunciation": "发音",
     "checkpoint_spelling": "拼写",
-    "heard_letters_prefix": "刚才拼出："
+    "heard_letters_prefix": "刚才拼出：",
+    "pronunciation_diagnose_btn": "发音诊断",
+    "pronunciation_score_label": "发音诊断",
+    "slow_demo_btn": "慢速示范"
   },
   "written": {
     "title": "笔试测验",
@@ -439,7 +442,14 @@
     "save_short": "保存设置",
     "valid_short": "有效",
     "reverify_short": "重新验证",
-    "test_short": "测试"
+    "test_short": "测试",
+    "speaking_engine": {
+      "label": "口说测验语音引擎（A/B 切换）",
+      "gemini": "Gemini Live（原架构）",
+      "gemini_desc": "使用个人 Gemini API Key 进行实时语音播报与识别",
+      "cloud_proxy": "Cloud Speech Gateway（iPad 强化）",
+      "cloud_proxy_desc": "半双工 MP3 播报＋Groq 精准拼字＋Azure 发音诊断"
+    }
   },
   "mic_check": {
     "title": "麦克风检查",
@@ -577,7 +587,10 @@
       "prefetchAudio": "后台预载单词发音",
       "transcribeStudentSpeakingTurn": "识别学生口语与拼写",
       "generateWrittenTest": "生成笔试测验题",
-      "liveSession": "实时口语语音连线"
+      "liveSession": "实时口语语音连线",
+      "cloudAsrEvaluate": "云端识别口说与拼写",
+      "pronunciationAssessment": "发音音节诊断",
+      "cloudTts": "合成老师语音 (MP3)"
     }
   },
   "landing": {

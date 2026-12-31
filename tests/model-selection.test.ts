@@ -17,6 +17,25 @@ import {
   resolveBcp47Lang,
 } from "../src/services/gemini";
 import { formatQuestionForTts, pickBrowserVoiceForLang, resumeAudioContextSafely } from "../src/services/ttsPlayer";
+import {
+  cleanTranscriptNoise,
+  isWhisperHallucination,
+  normalizeSpelledTranscript,
+} from "../src/services/letterNormalizer";
+import {
+  encodePcm16ToWavBytes,
+  prepareSpeechTurnAudio,
+  resampleLinearLowPassFallback,
+  safePeakNormalize,
+  trimTrailingSilence,
+} from "../src/services/audioUtils";
+import {
+  buildSpoilerFreePronunciationLights,
+  isAcousticPronunciationPass,
+  resolveEffectiveSpeakingEngine,
+  resolveStaticPromptAudioUrl,
+} from "../src/services/speechBackend";
+import { isPronunciationMatch } from "../src/services/liveGrader";
 import { clearDebugLogs, debugLog, formatDebugReportJson } from "../src/services/debugLog";
 import {
   localizeDefaultLevel,
@@ -729,3 +748,248 @@ assert.equal(fbSpellFirst.pronouncedDone, false);
 assert.equal(fbSpellFirst.safeHeardLetters, "");
 
 console.log("ALL DEBUG REDACTION, IPADOS AUDIO RESUME & ANTI-SPOILER SPEAKING FEEDBACK TESTS PASSED!");
+
+// Test 18: Blind 26-letter normalizer, homophones, punctuation cleanup & Whisper hallucination filtering
+// 18a. Isolated Whisper hallucinations on silence/short clips must normalize to empty
+for (const hallucination of [
+  "",
+  "   ",
+  "...",
+  "Thank you.",
+  "Thank you very much!",
+  "Thank you for watching.",
+  "Thanks for watching",
+  "You.",
+  "you",
+  "Bye.",
+  "Bye-bye.",
+  "[BLANK_AUDIO]",
+  "(music)",
+  "Subtitles by Amara.org",
+  "uh",
+  "um...",
+]) {
+  assert.equal(isWhisperHallucination(hallucination), true, `Expected hallucination for: "${hallucination}"`);
+  const norm = normalizeSpelledTranscript(hallucination);
+  assert.equal(norm.heardWord, "", `Expected empty heardWord for hallucination "${hallucination}"`);
+  assert.equal(norm.heardLetters, "", `Expected empty heardLetters for hallucination "${hallucination}"`);
+}
+
+// 18b. Trailing Whisper hallucination suffix is stripped without harming valid word/letters
+assert.equal(cleanTranscriptNoise("Dog. D. O. G. Thank you."), "Dog. D. O. G.");
+const normTrailing = normalizeSpelledTranscript("Dog. D. O. G. Thank you for watching.");
+assert.equal(normTrailing.heardWord, "dog");
+assert.equal(normTrailing.heardLetters, "D-O-G");
+
+// 18c. All 26 spoken letter aliases (including double-u / double-o and context homophones like you/oh/see/are/why)
+const all26Homophones = normalizeSpelledTranscript(
+  "ay bee see dee ee ef gee aitch eye jay kay el em en oh pee cue ar es tee you vee double you ex why zed"
+);
+assert.equal(all26Homophones.heardWord, "");
+assert.equal(
+  all26Homophones.heardLetters,
+  "A-B-C-D-E-F-G-H-I-J-K-L-M-N-O-P-Q-R-S-T-U-V-W-X-Y-Z"
+);
+
+const normDoubleO = normalizeSpelledTranscript("Book. B, double o, K.");
+assert.equal(normDoubleO.heardWord, "book");
+assert.equal(normDoubleO.heardLetters, "B-O-O-K");
+
+// 18d. Real Groq Whisper & Azure STT formats preserve incomplete/misspelled sequences verbatim (ZERO auto-correction)
+assert.deepEqual(normalizeSpelledTranscript("Dog."), {
+  heardWord: "dog",
+  heardLetters: "",
+  rawTranscript: "Dog.",
+});
+assert.deepEqual(normalizeSpelledTranscript("Dog. D. O. G."), {
+  heardWord: "dog",
+  heardLetters: "D-O-G",
+  rawTranscript: "Dog. D. O. G.",
+});
+assert.deepEqual(normalizeSpelledTranscript("Sun. S.U.N."), {
+  heardWord: "sun",
+  heardLetters: "S-U-N",
+  rawTranscript: "Sun. S.U.N.",
+});
+assert.deepEqual(normalizeSpelledTranscript("Schedule. S. C. H. E."), {
+  heardWord: "schedule",
+  heardLetters: "S-C-H-E",
+  rawTranscript: "Schedule. S. C. H. E.",
+});
+assert.deepEqual(normalizeSpelledTranscript("Schedule. S. C. H. D. U. L. E."), {
+  heardWord: "schedule",
+  heardLetters: "S-C-H-D-U-L-E",
+  rawTranscript: "Schedule. S. C. H. D. U. L. E.",
+});
+assert.deepEqual(normalizeSpelledTranscript("Subject. S.U.B.S.U.B."), {
+  heardWord: "subject",
+  heardLetters: "S-U-B-S-U-B",
+  rawTranscript: "Subject. S.U.B.S.U.B.",
+});
+assert.deepEqual(normalizeSpelledTranscript("subject S U B J E C T"), {
+  heardWord: "subject",
+  heardLetters: "S-U-B-J-E-C-T",
+  rawTranscript: "subject S U B J E C T",
+});
+// Repeated full word ("Dog. Dog. Dog.") must NOT be misinterpreted as spelled letters!
+const normRepeatedWord = normalizeSpelledTranscript("Dog. Dog. Dog.");
+assert.equal(normRepeatedWord.heardLetters, "");
+
+// 18e. Direct integration with LiveWordStateMachine: strict guardrails preserved end-to-end
+const smNorm = new LiveWordStateMachine(
+  [
+    { word: "dog", translation: "狗" },
+    { word: "schedule", translation: "時間表" },
+    { word: "subject", translation: "科目" },
+  ],
+  "zh-Hant",
+  4
+);
+assert.equal(smNorm.submitStudentSpeech(normalizeSpelledTranscript("Dog.")).verdict, "need_spelling");
+assert.equal(smNorm.submitStudentSpeech(normalizeSpelledTranscript("Dog. D. O. G.")).verdict, "passed_next_word");
+assert.equal(smNorm.submitStudentSpeech(normalizeSpelledTranscript("Schedule. S. C. H. E.")).verdict, "partial_spelling");
+assert.equal(smNorm.submitStudentSpeech(normalizeSpelledTranscript("S. C. H. E.")).verdict, "repeated_partial_spelling");
+assert.equal(smNorm.submitStudentSpeech(normalizeSpelledTranscript("Schedule. S. C. H. D. U. L. E.")).verdict, "wrong_spelling");
+assert.equal(smNorm.submitStudentSpeech(normalizeSpelledTranscript("Schedule. S. C. H. E. D. U. L. E.")).verdict, "passed_next_word");
+assert.equal(smNorm.submitStudentSpeech(normalizeSpelledTranscript("Subject. S.U.B.S.U.B.")).verdict, "wrong_spelling");
+assert.equal(smNorm.submitStudentSpeech(normalizeSpelledTranscript("Subject. S. U. B. J. E. C. T.")).verdict, "passed_all_completed");
+assert.equal(smNorm.isAllCompleted(), true);
+
+console.log("ALL LETTER NORMALIZER & WHISPER HALLUCINATION GUARD TESTS PASSED!");
+
+// Test 19: High-quality anti-aliased resampling, trailing silence trimming, safe peak normalization & WAV encoding
+// 19a. 44-byte RIFF/WAVE header verification
+const samplePcm = new Uint8Array(3200); // 100ms @ 16kHz 16-bit mono
+const wavBytes = encodePcm16ToWavBytes(samplePcm, 16000);
+assert.equal(wavBytes.byteLength, 44 + 3200);
+const wavView = new DataView(wavBytes.buffer, wavBytes.byteOffset, wavBytes.byteLength);
+assert.equal(String.fromCharCode(...wavBytes.subarray(0, 4)), "RIFF");
+assert.equal(String.fromCharCode(...wavBytes.subarray(8, 12)), "WAVE");
+assert.equal(wavView.getUint16(20, true), 1); // PCM
+assert.equal(wavView.getUint16(22, true), 1); // Mono
+assert.equal(wavView.getUint32(24, true), 16000); // Sample rate
+assert.equal(wavView.getUint16(34, true), 16); // Bits per sample
+assert.equal(wavView.getUint32(40, true), 3200); // Data byte length
+
+// 19b. Trailing silence trim removes excess silence while preserving tail padding
+const sr16k = 16000;
+const speechPlusSilence = new Float32Array(sr16k * 3); // 1s speech + 2s silence
+for (let i = 0; i < sr16k; i++) {
+  speechPlusSilence[i] = 0.25 * Math.sin((2 * Math.PI * 440 * i) / sr16k);
+}
+const trimmed = trimTrailingSilence(speechPlusSilence, sr16k, { tailPadMs: 180 });
+assert.ok(trimmed.length >= sr16k && trimmed.length <= sr16k * 1.35, `Unexpected trimmed length: ${trimmed.length}`);
+
+// 19c. Safe peak normalization boosts quiet iPad speech up to maxGain=4.0 but NEVER amplifies pure room noise
+const quietVoice = new Float32Array(1600).fill(0.08);
+const normQuiet = safePeakNormalize(quietVoice, { targetPeak: 0.85, maxGain: 4.0, minSpeechPeak: 0.012 });
+assert.equal(normQuiet.gainApplied, 4);
+assert.ok(Math.abs(normQuiet.samples[0] - 0.32) < 0.005);
+
+const pureRoomNoise = new Float32Array(1600).fill(0.004);
+const normNoise = safePeakNormalize(pureRoomNoise, { targetPeak: 0.85, maxGain: 4.0, minSpeechPeak: 0.012 });
+assert.equal(normNoise.gainApplied, 1);
+assert.ok(Math.abs(normNoise.samples[0] - 0.004) < 1e-6);
+
+// 19d. Anti-aliased 48kHz -> 16kHz downsampler preserves 440Hz speech and attenuates >8kHz aliasing tone (12kHz)
+const sr48k = 48000;
+const tone440 = new Float32Array(sr48k * 0.2);
+const tone12k = new Float32Array(sr48k * 0.2);
+for (let i = 0; i < tone440.length; i++) {
+  tone440[i] = Math.sin((2 * Math.PI * 440 * i) / sr48k);
+  tone12k[i] = Math.sin((2 * Math.PI * 12000 * i) / sr48k);
+}
+const down440 = resampleLinearLowPassFallback(tone440, sr48k, 16000);
+const down12k = resampleLinearLowPassFallback(tone12k, sr48k, 16000);
+assert.equal(down440.length, 3200);
+const rmsOf = (arr: Float32Array) => {
+  let s = 0;
+  for (let i = 0; i < arr.length; i++) s += arr[i] * arr[i];
+  return Math.sqrt(s / arr.length);
+};
+assert.ok(rmsOf(down440) > 0.6, `440Hz speech should survive resampling cleanly, got rms=${rmsOf(down440)}`);
+assert.ok(rmsOf(down12k) < 0.1, `12kHz Nyquist-violating tone must be strongly attenuated, got rms=${rmsOf(down12k)}`);
+
+// 19e. Full prepareSpeechTurnAudio pipeline produces valid 16kHz WAV within 11.5s cap
+const preparedTurn = await prepareSpeechTurnAudio([tone440], sr48k);
+assert.equal(preparedTurn.wavBytes.byteLength, 44 + preparedTurn.pcm16Bytes.byteLength);
+assert.ok(preparedTurn.durationSec > 0.15 && preparedTurn.durationSec <= 0.35);
+
+// Test 20: Speaking engine A/B switching, iPadOS `interrupted` recovery & spoiler-free pronunciation lights
+assert.equal(normalizeAppConfig({}).speakingEngine, "gemini");
+assert.equal(normalizeAppConfig({ speakingEngine: "cloud-proxy" }).speakingEngine, "cloud-proxy");
+assert.equal(resolveEffectiveSpeakingEngine("gemini", ""), "gemini");
+assert.equal(resolveEffectiveSpeakingEngine("cloud-proxy", ""), "cloud-proxy");
+assert.equal(resolveEffectiveSpeakingEngine("gemini", "?speakingEngine=cloud-proxy"), "cloud-proxy");
+assert.equal(resolveEffectiveSpeakingEngine("cloud-proxy", "?engine=gemini"), "gemini");
+
+assert.equal(resolveStaticPromptAudioUrl("need_pronunciation", "ja"), "/audio/ja/need_pronunciation.mp3");
+assert.equal(resolveStaticPromptAudioUrl("need_pronunciation", "zh-Hant"), "/audio/zh-Hant/need_pronunciation.mp3");
+assert.equal(resolveStaticPromptAudioUrl("partial_spelling", "zh-Hant"), null);
+
+// iPadOS WebKit `interrupted` state recovery
+let interruptedState = "interrupted";
+const interruptedCtx = {
+  get state() {
+    return interruptedState;
+  },
+  resume: async () => {
+    interruptedState = "running";
+  },
+} as unknown as AudioContext;
+assert.equal(await resumeAudioContextSafely(interruptedCtx, 100), true);
+
+// Spoiler-free pronunciation traffic lights must NEVER expose target letters/syllables
+const lights = buildSpoilerFreePronunciationLights({
+  overallScore: 76,
+  syllables: [
+    { syllable: "skɛ", grapheme: "sche", accuracyScore: 92 },
+    { syllable: "dʒuːl", grapheme: "dule", accuracyScore: 54 },
+  ],
+  phonemes: [],
+});
+assert.equal(lights.overallScore, 76);
+assert.equal(lights.dots.length, 2);
+assert.equal(lights.dots[0].level, "good");
+assert.equal(lights.dots[1].level, "needs_work");
+const serializedLights = JSON.stringify(lights);
+assert.ok(!serializedLights.includes("sche") && !serializedLights.includes("dule"), "Pronunciation lights must NEVER leak spelling!");
+
+console.log("ALL AUDIO RESAMPLING, WAV ENCODING, IPADOS INTERRUPTED RECOVERY & CLOUD SPEECH TESTS PASSED!");
+
+// Test 21: Fair phonetic/homophone pronunciation matching, normalizer edge cases & acoustic rescue thresholds
+// 21a. Homophones, articles, inflections & ESL phonetic tolerance (while preserving strict contrasts)
+assert.equal(isPronunciationMatch("son", "sun"), true);
+assert.equal(isPronunciationMatch("right", "write"), true);
+assert.equal(isPronunciationMatch("a razor", "eraser"), true);
+assert.equal(isPronunciationMatch("it's a schedule", "schedule"), true);
+assert.equal(isPronunciationMatch("skedule", "schedule"), true);
+assert.equal(isPronunciationMatch("apples", "apple"), true);
+assert.equal(isPronunciationMatch("scissor", "scissors"), true);
+assert.equal(isPronunciationMatch("roller", "ruler"), true);
+// Unrelated words & short minimal pairs must still be rejected
+assert.equal(isPronunciationMatch("pencil", "eraser"), false);
+assert.equal(isPronunciationMatch("cat", "dog"), false);
+assert.equal(isPronunciationMatch("light", "right"), false);
+assert.equal(isPronunciationMatch("book", "back"), false);
+
+// 21b. letterNormalizer edge cases: isolated words ("bee") & leading sentence ("It is a dog. D. O. G.")
+assert.deepEqual(normalizeSpelledTranscript("bee."), {
+  heardWord: "bee",
+  heardLetters: "",
+  rawTranscript: "bee.",
+});
+assert.deepEqual(normalizeSpelledTranscript("It is a dog. D. O. G."), {
+  heardWord: "it is a dog",
+  heardLetters: "D-O-G",
+  rawTranscript: "It is a dog. D. O. G.",
+});
+
+// 21c. Acoustic pronunciation rescue thresholds (empirically calibrated against Azure PA)
+assert.equal(isAcousticPronunciationPass({ overallScore: 93, accuracyScore: 88, completenessScore: 100 }), true);
+assert.equal(isAcousticPronunciationPass({ overallScore: 62, accuracyScore: 64, completenessScore: 100 }), true);
+assert.equal(isAcousticPronunciationPass({ overallScore: 0, accuracyScore: 0, completenessScore: 0 }), false);
+assert.equal(isAcousticPronunciationPass({ overallScore: 3, accuracyScore: 14, completenessScore: 0 }), false);
+assert.equal(isAcousticPronunciationPass({ overallScore: 45, accuracyScore: 48, completenessScore: 100 }), false);
+
+console.log("ALL PHONETIC PRONUNCIATION TOLERANCE & ACOUSTIC RESCUE TESTS PASSED!");
