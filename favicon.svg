@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
+  <defs>
+    <!-- Exact gradient sampled from tutorxyz YouTube channel banner icon -->
+    <linearGradient id="bg" x1="8" y1="6" x2="88" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6166E9" />
+      <stop offset="48%" stop-color="#4D45DD" />
+      <stop offset="100%" stop-color="#753DDF" />
+    </linearGradient>
+    <radialGradient id="violetCorner" cx="0.92" cy="0.92" r="0.72">
+      <stop offset="0%" stop-color="#7B3FE4" stop-opacity="0.72" />
+      <stop offset="100%" stop-color="#7B3FE4" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="mint" x1="66" y1="18" x2="82" y2="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3BD596" />
+      <stop offset="100%" stop-color="#10C082" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="96" height="96" rx="26" fill="url(#bg)" />
+  <rect x="2" y="2" width="96" height="96" rx="26" fill="url(#violetCorner)" />
+  <!-- Chunky rounded T matching tutorxyz YouTube channel icon -->
+  <path
+    d="M27.5 32.5C27.5 30.8431 28.8431 29.5 30.5 29.5H67.5C69.1569 29.5 70.5 30.8431 70.5 32.5V39.8C70.5 41.4569 69.1569 42.8 67.5 42.8H55.5V74.5C55.5 76.1569 54.1569 77.5 52.5 77.5H45.5C43.8431 77.5 42.5 76.1569 42.5 74.5V42.8H30.5C28.8431 42.8 27.5 41.4569 27.5 39.8V32.5Z"
+    fill="#FDFEFD"
+  />
+  <!-- Emerald 4-point sparkle -->
+  <path
+    d="M73.8 22.8C74.45 26.1 75.5 27.15 78.8 27.8C75.5 28.45 74.45 29.5 73.8 32.8C73.15 29.5 72.1 28.45 68.8 27.8C72.1 27.15 73.15 26.1 73.8 22.8Z"
+    fill="url(#mint)"
+  />
+  <!-- Dual emerald sound-wave arcs -->
+  <path
+    d="M76.1 18.8C79.4 19.6 81.9 22.1 82.7 25.4"
+    stroke="#2CD29A"
+    stroke-width="2.9"
+    stroke-linecap="round"
+  />
+  <path
+    d="M77.7 14.3C82.7 15.6 86.2 19.1 87.5 24.1"
+    stroke="#3BD596"
+    stroke-width="2.7"
+    stroke-linecap="round"
+  />
+</svg>
